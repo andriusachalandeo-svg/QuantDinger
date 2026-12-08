@@ -222,7 +222,11 @@ def handle_telegram_update(update: Mapping[str, Any]) -> None:
     data = str(callback.get("data") or "")
     actor = callback.get("from") or {}
     message = callback.get("message") or {}
+    if not isinstance(actor, Mapping) or not isinstance(message, Mapping):
+        raise TelegramApprovalError("Malformed Telegram callback.")
     chat = message.get("chat") or {}
+    if not isinstance(chat, Mapping):
+        raise TelegramApprovalError("Malformed Telegram callback chat.")
     token, _expected_chat, _expected_user, _secret = _telegram_config()
 
     answer_text = "No se pudo procesar la decisión."
@@ -254,8 +258,11 @@ def handle_telegram_update(update: Mapping[str, Any]) -> None:
                 "text": answer_text,
                 "show_alert": False,
             })
-        message_id = int(message.get("message_id") or 0)
-        chat_id = int(chat.get("id") or 0)
+        try:
+            message_id = int(message.get("message_id") or 0)
+            chat_id = int(chat.get("id") or 0)
+        except (TypeError, ValueError, OverflowError):
+            message_id, chat_id = 0, 0
         if decision_recorded and message_id > 0 and chat_id != 0:
             _telegram_call(token, "editMessageReplyMarkup", {
                 "chat_id": chat_id,
