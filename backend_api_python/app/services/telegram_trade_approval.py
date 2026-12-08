@@ -219,6 +219,7 @@ def handle_telegram_update(update: Mapping[str, Any]) -> None:
     token, _expected_chat, _expected_user, _secret = _telegram_config()
 
     answer_text = "No se pudo procesar la decisión."
+    decision_recorded = False
     try:
         parts = data.split("|", 2)
         if len(parts) != 3 or parts[0] not in {"a", "r"}:
@@ -236,6 +237,7 @@ def handle_telegram_update(update: Mapping[str, Any]) -> None:
             "rejected": "Operación rechazada.",
             "expired": "La propuesta ha vencido.",
         }.get(str(result.get("status")), "La propuesta ya no está disponible.")
+        decision_recorded = str(result.get("status")) in {"approved", "rejected", "expired"}
     except (TradeApprovalError, TypeError, ValueError, OverflowError):
         answer_text = "No autorizado, inválido o vencido."
     finally:
@@ -247,7 +249,7 @@ def handle_telegram_update(update: Mapping[str, Any]) -> None:
             })
         message_id = int(message.get("message_id") or 0)
         chat_id = int(chat.get("id") or 0)
-        if message_id > 0 and chat_id != 0:
+        if decision_recorded and message_id > 0 and chat_id != 0:
             _telegram_call(token, "editMessageReplyMarkup", {
                 "chat_id": chat_id,
                 "message_id": message_id,
