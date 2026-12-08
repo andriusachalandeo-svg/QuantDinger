@@ -70,7 +70,7 @@ def create_trade_approval_proposal(
         raise TradeApprovalError("Proposal snapshot exceeds the 32 KiB limit.")
 
     proposal_key = str(uuid.uuid4())
-    callback_secret = secrets.token_urlsafe(32)
+    callback_secret = secrets.token_urlsafe(24)
     callback_hash = hashlib.sha256(callback_secret.encode("utf-8")).hexdigest()
     snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires_in_seconds))
