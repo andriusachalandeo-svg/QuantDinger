@@ -7,6 +7,8 @@ import time
 from typing import TypedDict
 from langgraph.graph import StateGraph, END
 
+from app.services.agent_council import build_agent_plan
+
 
 class Envelope(TypedDict):
     state: dict
@@ -59,6 +61,31 @@ class ResearchGraph:
                                 error=answer.get('error_code') or 'researchTask.analysisFailed')
         if compare:
             return self.persist(state, **changes, status='completed')
+
+        # Register the 40 specialist assignments as a durable plan. This does
+        # not instantiate or impersonate agents: dispatch remains a separate,
+        # future implementation. No findings or trade authorization are inferred.
+        council_plan = build_agent_plan({
+            'objective': state['request']['goal'],
+            'market': state['request'].get('market', 'unspecified'),
+            'symbol': state['request'].get('symbol', 'unspecified'),
+        })
+        changes['agent_council'] = {
+            'status': 'planned_not_dispatched',
+            'plan': council_plan,
+            'findings': [],
+            'execution_enabled': False,
+            'execution_authorized': False,
+            'requires_human_approval': True,
+        }
+        events = state['events'] + [{
+            'skill': 'agent_council.plan',
+            'at': time.time(),
+            'agent_count': council_plan['agent_count'],
+            'status': 'planned_not_dispatched',
+        }]
+        changes['events'] = events
+
         proposals = answer.get('experiments') or []
         if not state['request']['validate'] or not proposals:
             return self.persist(state, **changes, status='completed', outcome='analysis_only' if not state['request']['validate'] else 'no_proposal')
