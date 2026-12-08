@@ -109,7 +109,9 @@ def advance(task_id, user_id):
             if state['phase'] in ('analyze', 'council', 'compare', 'decide', 'tool'):
                 with model_context(request['model'], request['channel_id'], request.get('reasoning')):
                     with billing_actor(user_id, 'copilot_research', 'copilot:' + task_id,
-                                       budget=max(Decimal(0), Decimal(request['budget']) - Decimal(str((request.get('routing_usage') or {}).get('charged_credits') or 0))),
+                                       budget=max(Decimal(0), Decimal(request['budget'])
+                                           - Decimal(str((request.get('routing_usage') or {}).get('charged_credits') or 0))
+                                           - Decimal(str((store.usage(user_id, task_id) or {}).get('charged_credits') or 0))),
                                        ordinal=store.meter_ordinal(user_id, task_id)):
                         graph.run(state)
             else:
