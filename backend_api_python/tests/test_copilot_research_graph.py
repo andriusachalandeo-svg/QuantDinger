@@ -25,6 +25,10 @@ def harness():
     snapshots = []
     skills = Mock()
     skills.analyze.return_value = report()
+    skills.run_agent.side_effect = lambda state, assignment: {
+        'agent_id': assignment['agent_id'], 'stance': 'neutral', 'confidence': 0.5,
+        'finding': 'Insufficient directional evidence.', 'evidence': [], 'limitations': []
+    }
     skills.submit.return_value = 'job-1'
     skills.poll.return_value = {'status': 'succeeded', 'result': {'kind': 'backtest_research', 'originalRunId': 118, 'sourceId': 197}}
     def checkpoint(state):
@@ -37,7 +41,15 @@ def harness():
 def test_full_graph_restores_each_boundary_and_reuses_services(harness):
     graph, skills, snapshots = harness
     state = initial()
-    for phase in ('analyze', 'submit', 'wait', 'compare'):
+    assert state['phase'] == 'analyze'
+    graph.run(state)
+    state = copy.deepcopy(snapshots[-1])
+    assert state['phase'] == 'council'
+    for _ in range(41):
+        graph.run(state)
+        state = copy.deepcopy(snapshots[-1])
+    assert state['phase'] == 'submit'
+    for phase in ('submit', 'wait', 'compare'):
         assert state['phase'] == phase
         graph.run(state)
         state = copy.deepcopy(snapshots[-1])
@@ -45,13 +57,18 @@ def test_full_graph_restores_each_boundary_and_reuses_services(harness):
     assert state['result']['sourceId'] == 197
     assert skills.analyze.call_count == 2
     skills.submit.assert_called_once()
-    assert [e['skill'] for e in state['events']] == ['backtest.analyze', 'agent_council.plan', 'strategy.validate_parameters', 'backtest.compare']
-    assert state['agent_council']['status'] == 'planned_not_dispatched'
+    event_names = [e['skill'] for e in state['events']]
+    assert event_names.count('agent_council.agent') == 40
+    assert event_names[0] == 'backtest.analyze'
+    assert event_names[1] == 'agent_council.dispatch'
+    assert event_names[-2:] == ['strategy.validate_parameters', 'backtest.compare']
+    assert state['agent_council']['status'] == 'completed_review_only'
     assert state['agent_council']['plan']['agent_count'] == 40
     assert state['agent_council']['execution_enabled'] is False
     assert state['agent_council']['execution_authorized'] is False
     assert state['agent_council']['requires_human_approval'] is True
-    assert state['agent_council']['findings'] == []
+    assert len(state['agent_council']['findings']) == 40
+    assert state['agent_council']['result']['decision'] == 'no_trade'
 
 
 @pytest.mark.parametrize('validate,proposals', [(False, [{'id': 'a'}]), (True, [])])
@@ -61,9 +78,14 @@ def test_analysis_only_and_abstention_never_submit(harness, validate, proposals)
     state['request']['validate'] = validate
     skills.analyze.return_value = report(proposals)
     graph.run(state)
-    assert snapshots[-1]['status'] == 'completed'
-    assert snapshots[-1]['agent_council']['status'] == 'planned_not_dispatched'
-    assert snapshots[-1]['agent_council']['plan']['agent_count'] == 40
+    state = copy.deepcopy(snapshots[-1])
+    for _ in range(41):
+        graph.run(state)
+        state = copy.deepcopy(snapshots[-1])
+    assert state['status'] == 'completed'
+    assert state['agent_council']['status'] == 'completed_review_only'
+    assert state['agent_council']['plan']['agent_count'] == 40
+    assert len(state['agent_council']['findings']) == 40
     skills.submit.assert_not_called()
 
 
