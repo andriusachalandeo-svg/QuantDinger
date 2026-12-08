@@ -41,7 +41,6 @@ def _claim_batch(*, batch_size: int, lease_seconds: int, worker_id: str) -> list
                         OR (c.status = 'risk_claimed' AND c.lease_expires_at < NOW())
                     )
                     AND p.status = 'approved'
-                    AND p.expires_at > NOW()
                     ORDER BY c.created_at, c.id
                     LIMIT %s
                     FOR UPDATE OF c SKIP LOCKED
