@@ -150,8 +150,8 @@ def test_live_strategy_start_and_user_requested_live_close_are_blocked(
         handler = getattr(module, handler_name).__wrapped__
         response = handler(7)
 
-    assert response[1] == 423
-    assert response[0].get_json()["msg"] == (
+    assert response.status_code == 423
+    assert response.get_json()["msg"] == (
         "live_trading_disabled:telegram_supervised_approval_not_integrated"
     )
 
