@@ -70,6 +70,7 @@ celery_app.conf.update(
         "quantdinger.tasks.fundamental_sync_tick": {"queue": "maintenance"},
         "quantdinger.tasks.worker_heartbeat": {"queue": "maintenance"},
         "quantdinger.tasks.cleanup_runtime_metadata": {"queue": "maintenance"},
+        "quantdinger.tasks.consume_trade_approval_commands": {"queue": "maintenance"},
         "quantdinger.tasks.reconcile_reported_pnl": {"queue": "maintenance"},
     },
     beat_schedule={
