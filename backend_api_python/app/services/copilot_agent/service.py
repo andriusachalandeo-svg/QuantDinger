@@ -68,7 +68,7 @@ def public(row):
             'ai_usage': combine_receipts(request.get('routing_usage'), store.usage(row['user_id'], row['id'])) if 'state' in row else None,
             'request': {k: v for k, v in request.items() if k not in ('channel_id', 'history', 'resources', 'routing_usage')},
             'state': {k: state[k] for k in ('phase', 'events', 'report', 'final_report', 'proposal', 'result',
-                                          'job_id', 'progress', 'error', 'failure', 'outcome', 'answer', 'assistant_message_id', 'approval_token') if k in state}}
+                                          'job_id', 'progress', 'error', 'failure', 'outcome', 'answer', 'assistant_message_id', 'approval_token', 'agent_council') if k in state}}
 
 
 def cancel(task_id, user_id):
