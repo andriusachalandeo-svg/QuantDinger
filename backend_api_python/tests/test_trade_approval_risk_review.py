@@ -68,3 +68,73 @@ def test_account_risk_violation_fails_closed(monkeypatch):
     result = review.review_approved_trade_snapshot(user_id=7, snapshot=_valid_snapshot("sell"))
     assert result["execution_authorized"] is False
     assert result["violations"] == ["accountRisk.grossNotionalExceeded"]
+
+
+class _FakeCursor:
+    def __init__(self, row):
+        self.row = row
+        self.query = None
+        self.params = None
+
+    def execute(self, query, params):
+        self.query = query
+        self.params = params
+
+    def fetchone(self):
+        return self.row
+
+    def close(self):
+        pass
+
+
+class _FakeConnection:
+    def __init__(self, row):
+        self.cursor_instance = _FakeCursor(row)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def cursor(self):
+        return self.cursor_instance
+
+
+def test_strategy_scope_checks_owner_live_market_and_credential(monkeypatch):
+    fake = _FakeConnection({
+        "id": 12,
+        "execution_mode": "live",
+        "market_type": "swap",
+        "exchange_config": {"credential_id": 4},
+        "trading_config": {},
+    })
+    monkeypatch.setattr(review, "get_db_connection", lambda: fake)
+    assert review._strategy_scope_violations(
+        user_id=7, strategy_id=12, credential_id=4, market_type="perpetual"
+    ) == []
+    assert fake.cursor_instance.params == (12, 7)
+
+
+def test_strategy_scope_rejects_wrong_credential_and_non_live(monkeypatch):
+    fake = _FakeConnection({
+        "id": 12,
+        "execution_mode": "paper",
+        "market_type": "spot",
+        "exchange_config": {"credential_id": 9},
+        "trading_config": {},
+    })
+    monkeypatch.setattr(review, "get_db_connection", lambda: fake)
+    violations = review._strategy_scope_violations(
+        user_id=7, strategy_id=12, credential_id=4, market_type="swap"
+    )
+    assert "proposal.strategy_not_live" in violations
+    assert "proposal.strategy_market_mismatch" in violations
+    assert "proposal.strategy_credential_mismatch" in violations
+
+
+def test_strategy_scope_rejects_strategy_not_owned_by_user(monkeypatch):
+    monkeypatch.setattr(review, "get_db_connection", lambda: _FakeConnection(None))
+    assert review._strategy_scope_violations(
+        user_id=7, strategy_id=12, credential_id=4, market_type="swap"
+    ) == ["proposal.strategy_not_owned_by_user"]
