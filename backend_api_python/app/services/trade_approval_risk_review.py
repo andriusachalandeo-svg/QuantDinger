@@ -7,10 +7,12 @@ balance/quote check.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import json
 from typing import Any, Mapping
 
 from app.services.live_trading.account_risk import account_risk_snapshot, account_risk_limits
+from app.services.live_trading.leg_context import credential_id_from_exchange_config
+from app.utils.db import get_db_connection
 
 
 _REQUIRED = ("strategy_id", "credential_id", "market_type", "symbol", "side",
@@ -23,6 +25,70 @@ def _positive_number(value: Any) -> float:
     except (TypeError, ValueError, OverflowError):
         return 0.0
     return number if number > 0 and number < float("inf") else 0.0
+
+
+def _json_object(value: Any) -> dict:
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return dict(parsed) if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _normalize_market_type(value: Any) -> str:
+    market = str(value or "").strip().lower()
+    return "swap" if market in {"future", "futures", "perp", "perpetual"} else market
+
+
+def _strategy_scope_violations(
+    *, user_id: int, strategy_id: int, credential_id: int, market_type: str
+) -> list[str]:
+    """Ensure the proposal's strategy belongs to this user and trading account."""
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT id, execution_mode, market_type, exchange_config, trading_config
+                FROM qd_strategies_trading
+                WHERE id = %s AND user_id = %s
+                LIMIT 1
+                """,
+                (int(strategy_id), int(user_id)),
+            )
+            row = cur.fetchone()
+        finally:
+            cur.close()
+    if not row:
+        return ["proposal.strategy_not_owned_by_user"]
+
+    if isinstance(row, Mapping):
+        execution_mode = row.get("execution_mode")
+        strategy_market = row.get("market_type")
+        exchange_config = _json_object(row.get("exchange_config"))
+        trading_config = _json_object(row.get("trading_config"))
+    else:
+        execution_mode, strategy_market, raw_exchange, raw_trading = row[1:5]
+        exchange_config = _json_object(raw_exchange)
+        trading_config = _json_object(raw_trading)
+
+    violations = []
+    if str(execution_mode or "").strip().lower() != "live":
+        violations.append("proposal.strategy_not_live")
+    if _normalize_market_type(strategy_market) != _normalize_market_type(market_type):
+        violations.append("proposal.strategy_market_mismatch")
+
+    configured_credential = (
+        credential_id_from_exchange_config(exchange_config)
+        or int(_positive_number(trading_config.get("credential_id")))
+    )
+    if configured_credential <= 0 or configured_credential != int(credential_id):
+        violations.append("proposal.strategy_credential_mismatch")
+    return violations
 
 
 def review_approved_trade_snapshot(
@@ -75,13 +141,33 @@ def review_approved_trade_snapshot(
             "blocking_requirements": ["valid_strategy_and_credential"],
         }
 
+    try:
+        scope_violations = _strategy_scope_violations(
+            user_id=int(user_id),
+            strategy_id=strategy_id,
+            credential_id=credential_id,
+            market_type=str(snapshot["market_type"]),
+        )
+    except Exception:
+        scope_violations = ["proposal.strategy_scope_unavailable"]
+    if scope_violations:
+        return {
+            "passed": False,
+            "execution_authorized": False,
+            "violations": scope_violations,
+            "blocking_requirements": ["verified_user_strategy_and_exchange_account_scope"],
+        }
+
+    # Account exposure logic treats the short direction explicitly; normalize
+    # common order-side vocabulary before projecting the proposed position.
+    risk_side = {"buy": "long", "sell": "short"}.get(side, side)
     risk = account_risk_snapshot(
         user_id=int(user_id),
         credential_id=credential_id,
         market_type=str(snapshot["market_type"]),
         strategy_id=strategy_id,
         proposed_symbol=str(snapshot["symbol"]),
-        proposed_side=side,
+        proposed_side=risk_side,
         proposed_quantity=numbers["quantity"],
         proposed_price=numbers["reference_price"],
         proposed_leverage=numbers["leverage"],
