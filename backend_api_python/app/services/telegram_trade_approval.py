@@ -88,6 +88,13 @@ def _proposal_message(snapshot: Mapping[str, Any], proposal_id: int, expires_at:
         ("leverage", "Apalancamiento"),
         ("market_type", "Mercado"),
         ("exchange", "Exchange"),
+        ("account", "Cuenta"),
+        ("stop_loss", "Stop loss"),
+        ("take_profit", "Take profit"),
+        ("estimated_risk", "Riesgo estimado"),
+        ("risk_pct", "Riesgo porcentual"),
+        ("time_in_force", "Vigencia"),
+        ("quote_timestamp", "Hora de cotización"),
         ("strategy_name", "Estrategia"),
     )
     lines = [
