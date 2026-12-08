@@ -152,7 +152,8 @@ def decide_trade_approval_proposal(
             raise TradeApprovalError("Invalid proposal identifier.") from exc
         lookup_sql = """
             SELECT id, status, callback_token_hash, telegram_chat_id,
-                   telegram_user_id, expires_at, decision_user_id, decision_source
+                   telegram_user_id, expires_at, decision_user_id, decision_source,
+                   snapshot_json, snapshot_sha256, idempotency_key, user_id
             FROM qd_trade_approval_proposals
             WHERE id = %s
             FOR UPDATE
@@ -236,6 +237,48 @@ def decide_trade_approval_proposal(
             updated = cur.fetchone()
             if not updated:
                 raise TradeApprovalError("Proposal decision was already processed.")
+
+            if decision == "approved":
+                snapshot_json = _row_value(row, "snapshot_json", 8)
+                snapshot_hash = str(_row_value(row, "snapshot_sha256", 9) or "")
+                idempotency_key = str(_row_value(row, "idempotency_key", 10) or "")
+                proposal_user_id = int(_row_value(row, "user_id", 11) or 0)
+                cur.execute(
+                    """
+                    INSERT INTO qd_trade_approval_commands (
+                        proposal_id, user_id, idempotency_key, payload_json,
+                        payload_sha256, status
+                    )
+                    VALUES (%s, %s, %s, %s::jsonb, %s, 'pending_risk')
+                    ON CONFLICT (proposal_id) DO NOTHING
+                    RETURNING id
+                    """,
+                    (
+                        proposal_id, proposal_user_id, idempotency_key,
+                        json.dumps(snapshot_json, ensure_ascii=False, default=str),
+                        snapshot_hash,
+                    ),
+                )
+                command_row = cur.fetchone()
+                if command_row:
+                    command_id = int(_row_value(command_row, "id", 0))
+                    cur.execute(
+                        """
+                        UPDATE qd_trade_approval_proposals
+                        SET execution_command_id = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (command_id, proposal_id),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO qd_trade_approval_events
+                            (proposal_id, event_type, actor_type, actor_id, event_json)
+                        VALUES (%s, 'execution_command_queued', 'system',
+                                'trade_approval_service', %s::jsonb)
+                        """,
+                        (proposal_id, json.dumps({"command_id": command_id})),
+                    )
             cur.execute(
                 """
                 INSERT INTO qd_trade_approval_events
