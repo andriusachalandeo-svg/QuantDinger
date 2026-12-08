@@ -240,6 +240,14 @@ def place_order(body):
       sl_price       (float)  - exchange-native stop-loss price for swaps
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
+    # Fail closed until Telegram approval is wired into this direct exchange path.
+    # This route currently submits to the exchange without consulting the approval service.
+    return jsonify({
+        "code": 0,
+        "msg": "Live order execution is temporarily disabled until Telegram supervised approval is integrated.",
+        "error_hint": "telegram_approval_required",
+    }), 423
+
     exchange_id = ""
     request_started = time.monotonic()
     try:
