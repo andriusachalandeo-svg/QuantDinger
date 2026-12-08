@@ -100,6 +100,10 @@ celery_app.conf.update(
             "task": "quantdinger.tasks.cleanup_runtime_metadata",
             "schedule": 86400.0,
         },
+        "telegram-trade-approval-risk-preflight": {
+            "task": "quantdinger.tasks.consume_trade_approval_commands",
+            "schedule": 15.0,
+        },
     },
 )
 
