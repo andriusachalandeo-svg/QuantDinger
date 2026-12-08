@@ -15,6 +15,9 @@ def telegram_trade_approval_webhook():
     if not telegram_webhook_secret_matches(supplied_secret):
         return jsonify({"ok": False, "error": "unauthorized"}), 401
 
+    if request.content_length is not None and request.content_length > 65_536:
+        return jsonify({"ok": False, "error": "payload_too_large"}), 413
+
     update = request.get_json(silent=True)
     if not isinstance(update, dict):
         return jsonify({"ok": False, "error": "invalid_update"}), 400
