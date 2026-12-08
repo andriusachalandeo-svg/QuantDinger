@@ -43,8 +43,8 @@ def _claim_batch(*, batch_size: int, lease_seconds: int, worker_id: str) -> list
                     AND p.status = 'approved'
                     AND p.expires_at > NOW()
                     ORDER BY c.created_at, c.id
-                    FOR UPDATE OF c SKIP LOCKED
                     LIMIT %s
+                    FOR UPDATE OF c SKIP LOCKED
                 )
                 UPDATE qd_trade_approval_commands c
                 SET status = 'risk_claimed',
