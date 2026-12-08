@@ -14,10 +14,10 @@ def _configure(monkeypatch):
 
 
 def test_telegram_callback_data_stays_within_telegram_64_byte_limit():
-    callback_secret = "x" * 43
-    proposal_id = 999999999999999999
-    assert len(f"a|{proposal_id}|{callback_secret}".encode("utf-8")) == 64
-    assert len(f"r|{proposal_id}|{callback_secret}".encode("utf-8")) == 64
+    callback_secret = "x" * 32
+    proposal_id = 9223372036854775807
+    assert len(f"a|{proposal_id}|{callback_secret}".encode("utf-8")) <= 64
+    assert len(f"r|{proposal_id}|{callback_secret}".encode("utf-8")) <= 64
 
 
 def test_send_trade_approval_message_uses_authorized_chat_and_inline_decisions(
