@@ -1189,9 +1189,6 @@ def _quick_trade_net_base_qty(
 def close_position(body):
     """
     Close an existing position.
-        # Fail closed: position exits must also pass supervised approval.
-    return jsonify({"code": 0, "msg": "Live position changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
-
 
     Body JSON:
       credential_id  (int)    - saved exchange credential ID
@@ -1202,6 +1199,9 @@ def close_position(body):
       position_side  (str)    - optional "long" / "short"; required when both directions exist for the same symbol
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
+    # Fail closed: position exits must also pass supervised approval.
+    return jsonify({"code": 0, "msg": "Live position changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+
     request_started = time.monotonic()
     try:
         user_id = g.user_id
