@@ -7,6 +7,7 @@ from __future__ import annotations
 import hmac
 import os
 from typing import Any, Mapping
+from urllib.parse import urlparse
 
 import requests
 
@@ -57,6 +58,21 @@ def _telegram_call(token: str, method: str, payload: Mapping[str, Any]) -> dict[
     if not isinstance(body, dict) or body.get("ok") is not True:
         raise TelegramApprovalError(f"Telegram {method} was rejected.")
     return body.get("result") or {}
+
+
+def configure_telegram_webhook(webhook_url: str | None = None) -> dict[str, Any]:
+    """Register the HTTPS callback endpoint with Telegram using its secret header."""
+    token, _chat_id, _user_id, webhook_secret = _telegram_config()
+    target = str(webhook_url or os.getenv("TELEGRAM_WEBHOOK_URL") or "").strip()
+    parsed = urlparse(target)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        raise TelegramApprovalError("TELEGRAM_WEBHOOK_URL must be a public HTTPS URL.")
+    return _telegram_call(token, "setWebhook", {
+        "url": target,
+        "secret_token": webhook_secret,
+        "allowed_updates": ["callback_query"],
+        "drop_pending_updates": False,
+    })
 
 
 def _proposal_message(snapshot: Mapping[str, Any], proposal_id: int, expires_at: str) -> str:
