@@ -75,7 +75,8 @@ def test_telegram_webhook_rejects_invalid_secret(monkeypatch):
 def test_telegram_webhook_dispatches_only_after_secret_validation(monkeypatch):
     _configure(monkeypatch)
     received = []
-    monkeypatch.setattr(telegram, "handle_telegram_update", lambda update: received.append(update))
+    from app.routes import telegram_approval as webhook_route
+    monkeypatch.setattr(webhook_route, "handle_telegram_update", lambda update: received.append(update))
     app = Flask(__name__)
     app.add_url_rule(
         "/telegram",
