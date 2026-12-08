@@ -128,8 +128,9 @@ def create_trade_approval_proposal(
 
 def decide_trade_approval_proposal(
     *,
-    proposal_key: str,
     decision: str,
+    proposal_key: str = "",
+    proposal_id: int | None = None,
     callback_secret: str,
     telegram_chat_id: int,
     telegram_user_id: int,
@@ -142,10 +143,34 @@ def decide_trade_approval_proposal(
     decision = str(decision or "").strip().lower()
     if decision not in {"approved", "rejected"}:
         raise TradeApprovalError("Decision must be approved or rejected.")
-    try:
-        normalized_key = str(uuid.UUID(str(proposal_key)))
-    except (TypeError, ValueError, AttributeError) as exc:
-        raise TradeApprovalError("Invalid proposal identifier.") from exc
+    if proposal_id is not None:
+        try:
+            normalized_id = int(proposal_id)
+            if normalized_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise TradeApprovalError("Invalid proposal identifier.") from exc
+        lookup_sql = """
+            SELECT id, status, callback_token_hash, telegram_chat_id,
+                   telegram_user_id, expires_at
+            FROM qd_trade_approval_proposals
+            WHERE id = %s
+            FOR UPDATE
+        """
+        lookup_params = (normalized_id,)
+    else:
+        try:
+            normalized_key = str(uuid.UUID(str(proposal_key)))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise TradeApprovalError("Invalid proposal identifier.") from exc
+        lookup_sql = """
+            SELECT id, status, callback_token_hash, telegram_chat_id,
+                   telegram_user_id, expires_at
+            FROM qd_trade_approval_proposals
+            WHERE proposal_key = %s
+            FOR UPDATE
+        """
+        lookup_params = (normalized_key,)
     if not callback_secret or len(callback_secret) > 256:
         raise TradeApprovalError("Invalid callback credential.")
 
@@ -153,16 +178,7 @@ def decide_trade_approval_proposal(
     with get_db_connection() as conn:
         cur = conn.cursor()
         try:
-            cur.execute(
-                """
-                SELECT id, status, callback_token_hash, telegram_chat_id,
-                       telegram_user_id, expires_at
-                FROM qd_trade_approval_proposals
-                WHERE proposal_key = %s
-                FOR UPDATE
-                """,
-                (normalized_key,),
-            )
+            cur.execute(lookup_sql, lookup_params)
             row = cur.fetchone()
             if not row:
                 raise TradeApprovalError("Proposal not found.")
