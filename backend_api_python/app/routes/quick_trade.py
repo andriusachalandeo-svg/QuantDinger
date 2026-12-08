@@ -1189,7 +1189,10 @@ def _quick_trade_net_base_qty(
 def close_position(body):
     """
     Close an existing position.
-    
+        # Fail closed: position exits must also pass supervised approval.
+    return jsonify({"code": 0, "msg": "Live position changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+
+
     Body JSON:
       credential_id  (int)    - saved exchange credential ID
       symbol         (str)    - e.g. "BTC/USDT"
@@ -1606,6 +1609,9 @@ def close_position(body):
 @quick_trade_blp.arguments(QuickTradeCancelRequestSchema, location="json")
 def cancel_order(body):
     """Cancel an active Quick Trade limit order owned by the current user."""
+    # User-initiated cancellation requires approval; emergency kill-switch remains separate.
+    return jsonify({"code": 0, "msg": "Live order changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+
     user_id = int(g.user_id)
     trade_id = int(body.get("trade_id") or 0)
     active_statuses = {
@@ -1955,6 +1961,9 @@ def get_position_protection():
 @trading_required
 @quick_trade_blp.arguments(QuickTradeProtectionRequestSchema, location="json")
 def set_position_protection(body):
+    # Creating or cancelling exchange-native protection orders mutates live orders.
+    return jsonify({"code": 0, "msg": "Live protection changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+
     from app.services.quick_trade.position_activity import gate_protection_orders, validate_exit_price
     from app.services.live_trading.gate import GateUsdtFuturesClient
     try:
