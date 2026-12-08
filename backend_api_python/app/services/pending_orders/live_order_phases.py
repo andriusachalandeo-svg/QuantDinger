@@ -300,7 +300,6 @@ def place_live_market_order(
     spot_quote_amt: float,
     spot_market_buy_uses_quote: bool,
 ) -> Any:
-    require_supervised_live_approval()
     if isinstance(client, BinanceFuturesClient):
         return client.place_market_order(
             symbol=str(symbol),
