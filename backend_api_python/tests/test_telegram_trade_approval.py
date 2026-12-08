@@ -128,3 +128,33 @@ def test_callback_records_decision_and_never_calls_execution(monkeypatch):
     assert calls[1][0] == "answerCallbackQuery"
     assert calls[2][0] == "editMessageReplyMarkup"
     assert not any("execute" in str(call).lower() for call in calls)
+
+def test_configure_telegram_webhook_registers_only_callback_updates(monkeypatch):
+    _configure(monkeypatch)
+    captured = {}
+
+    def fake_call(token, method, payload):
+        captured.update({"token": token, "method": method, "payload": payload})
+        return {"url": payload["url"]}
+
+    monkeypatch.setattr(telegram, "_telegram_call", fake_call)
+    result = telegram.configure_telegram_webhook(
+        "https://quantdinger.example.com/api/webhooks/telegram/trade-approval"
+    )
+
+    assert result["url"].startswith("https://")
+    assert captured["method"] == "setWebhook"
+    assert captured["payload"]["secret_token"] == "s" * 40
+    assert captured["payload"]["allowed_updates"] == ["callback_query"]
+
+
+def test_configure_telegram_webhook_rejects_non_https_url(monkeypatch):
+    _configure(monkeypatch)
+    try:
+        telegram.configure_telegram_webhook(
+            "http://quantdinger.example.com/api/webhooks/telegram/trade-approval"
+        )
+    except telegram.TelegramApprovalError:
+        pass
+    else:
+        raise AssertionError("non-HTTPS Telegram webhook URL must be rejected")
