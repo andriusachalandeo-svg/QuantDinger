@@ -1,13 +1,13 @@
 """One finite LangGraph step per dispatch, with durable application checkpoints.
 
-Waiting on a backtest releases the AI worker. PostgreSQL owns the state between
-invocations; no in-memory LangGraph checkpointer is relied on for recovery.
+Waiting on a backtest or specialist inference releases the AI worker. PostgreSQL
+owns state between invocations; ambiguous billable calls are never repeated.
 """
 import time
 from typing import TypedDict
 from langgraph.graph import StateGraph, END
 
-from app.services.agent_council import build_agent_plan
+from app.services.agent_council import build_agent_plan, consolidate_findings
 
 
 class Envelope(TypedDict):
@@ -22,7 +22,7 @@ class ResearchGraph:
     def __init__(self, skills, checkpoint, check_cancelled):
         self.skills, self.checkpoint, self.check_cancelled = skills, checkpoint, check_cancelled
         graph = StateGraph(Envelope)
-        for name in ('analyze', 'submit', 'wait', 'compare'):
+        for name in ('analyze', 'council', 'submit', 'wait', 'compare'):
             graph.add_node(name, getattr(self, name))
             graph.add_edge(name, END)
         graph.set_conditional_entry_point(lambda envelope: envelope['state']['phase'])
@@ -48,7 +48,6 @@ class ResearchGraph:
 
     def infer(self, state, compare):
         phase = 'compare' if compare else 'analyze'
-        # A process lost after a billable call started must not call it again.
         if state.get('inference_started'):
             return self.persist(state, status='attention', error='researchTask.interrupted')
         events = state['events'] + [{'skill': 'backtest.compare' if compare else 'backtest.analyze', 'at': time.time()}]
@@ -62,37 +61,60 @@ class ResearchGraph:
         if compare:
             return self.persist(state, **changes, status='completed')
 
-        # Register the 40 specialist assignments as a durable plan. This does
-        # not instantiate or impersonate agents: dispatch remains a separate,
-        # future implementation. No findings or trade authorization are inferred.
         council_plan = build_agent_plan({
             'objective': state['request']['goal'],
             'market': state['request'].get('market', 'unspecified'),
             'symbol': state['request'].get('symbol', 'unspecified'),
         })
-        changes['agent_council'] = {
-            'status': 'planned_not_dispatched',
-            'plan': council_plan,
-            'findings': [],
-            'execution_enabled': False,
-            'execution_authorized': False,
-            'requires_human_approval': True,
-        }
-        events = state['events'] + [{
-            'skill': 'agent_council.plan',
-            'at': time.time(),
-            'agent_count': council_plan['agent_count'],
-            'status': 'planned_not_dispatched',
-        }]
-        changes['events'] = events
-
-        proposals = answer.get('experiments') or []
-        if not state['request']['validate'] or not proposals:
-            return self.persist(state, **changes, status='completed', outcome='analysis_only' if not state['request']['validate'] else 'no_proposal')
-        return self.persist(state, **changes, report_id=report['history_id'], proposal=proposals[0], phase='submit')
+        changes.update({
+            'agent_council': {'status': 'queued', 'plan': council_plan, 'findings': [],
+                              'execution_enabled': False, 'execution_authorized': False,
+                              'requires_human_approval': True},
+            'council_cursor': 0,
+            'council_call_started': False,
+            'phase': 'council',
+            'events': state['events'] + [{'skill': 'agent_council.dispatch',
+                'at': time.time(), 'agent_count': council_plan['agent_count'], 'status': 'queued'}],
+        })
+        return self.persist(state, **changes, status='running')
 
     def analyze(self, envelope):
         return self.infer(envelope['state'], False)
+
+    def council(self, envelope):
+        state = envelope['state']
+        council = state.get('agent_council') or {}
+        plan = council.get('plan') or {}
+        assignments = plan.get('assignments') or []
+        cursor = state.get('council_cursor', 0)
+        if len(assignments) != 40 or not 0 <= cursor <= 40:
+            return self.persist(state, status='attention', error='agentCouncil.invalidPlan')
+        if state.get('council_call_started'):
+            return self.persist(state, status='attention', error='agentCouncil.interrupted')
+        if cursor == 40:
+            result = consolidate_findings(plan.get('task') or {}, council.get('findings') or [])
+            council.update(status='completed_review_only', result=result,
+                           execution_enabled=False, execution_authorized=False,
+                           requires_human_approval=True)
+            proposals = ((state.get('report') or {}).get('conversation') or [{}])[-1].get('experiments') or []
+            if state['request'].get('validate') and proposals:
+                return self.persist(state, agent_council=council, phase='submit',
+                                    proposal=proposals[0], report_id=state['report']['history_id'],
+                                    status='running')
+            return self.persist(state, agent_council=council, status='completed',
+                                outcome='agent_council_review_only')
+
+        assignment = assignments[cursor]
+        self.persist(state, status='running', council_call_started=True,
+                     agent_council={**council, 'status': 'running'})
+        finding = self.skills.run_agent(state, assignment)
+        findings = list(council.get('findings') or [])
+        findings.append(finding)
+        events = state['events'] + [{'skill': 'agent_council.agent', 'at': time.time(),
+                                     'agent_id': assignment['agent_id'], 'completed': cursor + 1}]
+        return self.persist(state, council_call_started=False, council_cursor=cursor + 1,
+                            agent_council={**council, 'status': 'running', 'findings': findings},
+                            events=events)
 
     def compare(self, envelope):
         return self.infer(envelope['state'], True)
