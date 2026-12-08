@@ -152,7 +152,7 @@ def decide_trade_approval_proposal(
             raise TradeApprovalError("Invalid proposal identifier.") from exc
         lookup_sql = """
             SELECT id, status, callback_token_hash, telegram_chat_id,
-                   telegram_user_id, expires_at
+                   telegram_user_id, expires_at, decision_user_id, decision_source
             FROM qd_trade_approval_proposals
             WHERE id = %s
             FOR UPDATE
@@ -188,11 +188,17 @@ def decide_trade_approval_proposal(
             expected_chat = int(_row_value(row, "telegram_chat_id", 3) or 0)
             expected_user = int(_row_value(row, "telegram_user_id", 4) or 0)
             expires_at = _row_value(row, "expires_at", 5)
+            decision_user = _row_value(row, "decision_user_id", 6)
+            decision_source = str(_row_value(row, "decision_source", 7) or "")
 
             if not hmac.compare_digest(supplied_hash, expected_hash):
                 raise TradeApprovalError("Invalid approval credential.")
             if int(telegram_chat_id) != expected_chat or int(telegram_user_id) != expected_user:
                 raise TradeApprovalError("Telegram account is not authorized for this proposal.")
+            if status in {"approved", "rejected"}:
+                if status == decision and decision_source == "telegram" and int(decision_user or 0) == int(telegram_user_id):
+                    return {"proposal_id": proposal_id, "status": status, "duplicate": True}
+                raise TradeApprovalError("Proposal decision was already processed.")
             if status != "pending_approval":
                 raise TradeApprovalError("Proposal is no longer pending.")
             now = datetime.now(timezone.utc)
