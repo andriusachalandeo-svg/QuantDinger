@@ -106,7 +106,7 @@ def advance(task_id, user_id):
         request = state['request']
         graph = graph_class(skills, store.save, lambda: bool(store.get(task_id, user_id)['cancelled']))
         try:
-            if state['phase'] in ('analyze', 'compare', 'decide', 'tool'):
+            if state['phase'] in ('analyze', 'council', 'compare', 'decide', 'tool'):
                 with model_context(request['model'], request['channel_id'], request.get('reasoning')):
                     with billing_actor(user_id, 'copilot_research', 'copilot:' + task_id,
                                        budget=max(Decimal(0), Decimal(request['budget']) - Decimal(str((request.get('routing_usage') or {}).get('charged_credits') or 0))),
