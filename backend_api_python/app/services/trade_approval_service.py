@@ -137,8 +137,8 @@ def decide_trade_approval_proposal(
 ) -> dict[str, Any]:
     """Atomically accept one authorized, unexpired Telegram decision.
 
-    This function records approval/rejection only. It does not enqueue or
-    execute a broker order.
+    Approval atomically writes a durable command for later risk review. It
+    never submits or executes a broker order.
     """
     decision = str(decision or "").strip().lower()
     if decision not in {"approved", "rejected"}:
@@ -166,7 +166,8 @@ def decide_trade_approval_proposal(
             raise TradeApprovalError("Invalid proposal identifier.") from exc
         lookup_sql = """
             SELECT id, status, callback_token_hash, telegram_chat_id,
-                   telegram_user_id, expires_at, decision_user_id, decision_source
+                   telegram_user_id, expires_at, decision_user_id, decision_source,
+                   snapshot_json, snapshot_sha256, idempotency_key, user_id
             FROM qd_trade_approval_proposals
             WHERE proposal_key = %s
             FOR UPDATE
