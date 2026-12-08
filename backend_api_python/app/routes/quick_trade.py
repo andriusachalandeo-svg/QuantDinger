@@ -83,8 +83,22 @@ from app.services.quick_trade.spot_positions import (
     quick_trade_spot_avg_entry_price as _quick_trade_spot_avg_entry_price,
 )
 from app.utils.request_guard import RequestGuardError, cache_key, guarded_cached
+from app.services.live_trading.base import LiveTradingError
+from app.utils.live_execution_gate import require_supervised_live_approval
 
 logger = get_logger(__name__)
+
+
+def _supervised_approval_block():
+    try:
+        require_supervised_live_approval()
+    except LiveTradingError as exc:
+        return jsonify({
+            "code": 0,
+            "msg": str(exc),
+            "error_hint": "telegram_approval_required",
+        }), 423
+    return None
 
 # Compatibility entrypoint for callers of the former route-local helper.
 _matching_position_size = matching_position_size
@@ -240,13 +254,9 @@ def place_order(body):
       sl_price       (float)  - exchange-native stop-loss price for swaps
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
-    # Fail closed until Telegram approval is wired into this direct exchange path.
-    # This route currently submits to the exchange without consulting the approval service.
-    return jsonify({
-        "code": 0,
-        "msg": "Live order execution is temporarily disabled until Telegram supervised approval is integrated.",
-        "error_hint": "telegram_approval_required",
-    }), 423
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
 
     exchange_id = ""
     request_started = time.monotonic()
@@ -1199,8 +1209,9 @@ def close_position(body):
       position_side  (str)    - optional "long" / "short"; required when both directions exist for the same symbol
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
-    # Fail closed: position exits must also pass supervised approval.
-    return jsonify({"code": 0, "msg": "Live position changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
 
     request_started = time.monotonic()
     try:
@@ -1609,8 +1620,9 @@ def close_position(body):
 @quick_trade_blp.arguments(QuickTradeCancelRequestSchema, location="json")
 def cancel_order(body):
     """Cancel an active Quick Trade limit order owned by the current user."""
-    # User-initiated cancellation requires approval; emergency kill-switch remains separate.
-    return jsonify({"code": 0, "msg": "Live order changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
 
     user_id = int(g.user_id)
     trade_id = int(body.get("trade_id") or 0)
@@ -1961,8 +1973,9 @@ def get_position_protection():
 @trading_required
 @quick_trade_blp.arguments(QuickTradeProtectionRequestSchema, location="json")
 def set_position_protection(body):
-    # Creating or cancelling exchange-native protection orders mutates live orders.
-    return jsonify({"code": 0, "msg": "Live protection changes are disabled until Telegram supervised approval is integrated.", "error_hint": "telegram_approval_required"}), 423
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
 
     from app.services.quick_trade.position_activity import gate_protection_orders, validate_exit_price
     from app.services.live_trading.gate import GateUsdtFuturesClient

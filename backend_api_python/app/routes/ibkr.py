@@ -20,6 +20,7 @@ from app.utils.local_brokers import (
 )
 from app.services.ibkr_trading import IBKRClient, IBKRConfig
 from app.utils.trading_venue_visibility import is_trading_venue_enabled
+from app.utils.live_execution_gate import is_live_order_mutation_request
 
 logger = get_logger(__name__)
 
@@ -33,6 +34,12 @@ _sessions = BrokerSessionRegistry('ibkr')
 def _require_ibkr_enabled():
     if not is_trading_venue_enabled('ibkr'):
         return jsonify({"success": False, "error": "brokerAccounts.tradingVenueDisabled"}), 403
+    if is_live_order_mutation_request(request.method, request.path):
+        return jsonify({
+            "success": False,
+            "error": "Live order changes are disabled until Telegram supervised approval is integrated.",
+            "error_hint": "telegram_approval_required",
+        }), 423
 
 
 def _placeholder_status():

@@ -102,6 +102,7 @@ from app.services.pending_orders.execution_contract import (
 from app.services.live_trading.binance import BinanceFuturesClient
 from app.services.live_trading.execution_lock import serialized_live_dispatch
 from app.utils.db import get_db_connection
+from app.utils.live_execution_gate import require_supervised_live_approval
 from app.services.pending_order_loops import PendingOrderLoops
 from app.utils.logger import get_logger
 from app.utils.strategy_runtime_logs import append_strategy_log
@@ -1653,6 +1654,16 @@ class PendingOrderWorker(
         Execute a pending order using direct exchange REST clients.
         """
         _console_print = console_print
+
+        try:
+            require_supervised_live_approval()
+        except LiveTradingError as blocked:
+            self._mark_failed(order_id=order_id, error=str(blocked))
+            logger.warning(
+                "live pending order blocked until Telegram approval is integrated: pending_id=%s",
+                order_id,
+            )
+            return
 
         try:
             ctx = build_live_order_context(

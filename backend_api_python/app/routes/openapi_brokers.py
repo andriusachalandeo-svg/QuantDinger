@@ -16,10 +16,23 @@ from app.utils.db import get_db_connection
 from app.utils.logger import get_logger
 from app.utils.broker_order_validation import order_number
 from app.utils.trading_venue_visibility import is_trading_venue_enabled
+from app.utils.live_execution_gate import is_live_order_mutation_request
 
 logger = get_logger(__name__)
 
 openapi_brokers_blp = Blueprint("openapi_brokers", __name__)
+
+
+@openapi_brokers_blp.before_request
+def _block_unsupervised_order_mutations():
+    if is_live_order_mutation_request(request.method, request.path):
+        return jsonify({
+            "success": False,
+            "error": "Live order changes are disabled until Telegram supervised approval is integrated.",
+            "error_hint": "telegram_approval_required",
+        }), 423
+
+
 _BROKERS = {"tiger", "webull", "forthright"}
 _sessions = {broker: BrokerSessionRegistry(broker) for broker in _BROKERS}
 _PUBLIC_ERROR_KEYS = {

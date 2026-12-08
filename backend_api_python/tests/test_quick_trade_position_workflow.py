@@ -20,6 +20,11 @@ from app.services.quick_trade.position_activity import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _allow_existing_quick_trade_handler_unit_tests(monkeypatch):
+    monkeypatch.setattr(quick_trade, "_supervised_approval_block", lambda: None)
+
+
 @pytest.mark.parametrize("status,left,expected", [("finished", 0, "filled"), ("open", 2, "open"), ("finished", 1, "cancelled")])
 def test_gate_ack_is_authoritative_without_another_order_poll(monkeypatch, status, left, expected):
     from app.services.quick_trade.orders import enrich_fill
