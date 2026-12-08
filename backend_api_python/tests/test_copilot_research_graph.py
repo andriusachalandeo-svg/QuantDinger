@@ -45,7 +45,13 @@ def test_full_graph_restores_each_boundary_and_reuses_services(harness):
     assert state['result']['sourceId'] == 197
     assert skills.analyze.call_count == 2
     skills.submit.assert_called_once()
-    assert [e['skill'] for e in state['events']] == ['backtest.analyze', 'strategy.validate_parameters', 'backtest.compare']
+    assert [e['skill'] for e in state['events']] == ['backtest.analyze', 'agent_council.plan', 'strategy.validate_parameters', 'backtest.compare']
+    assert state['agent_council']['status'] == 'planned_not_dispatched'
+    assert state['agent_council']['plan']['agent_count'] == 40
+    assert state['agent_council']['execution_enabled'] is False
+    assert state['agent_council']['execution_authorized'] is False
+    assert state['agent_council']['requires_human_approval'] is True
+    assert state['agent_council']['findings'] == []
 
 
 @pytest.mark.parametrize('validate,proposals', [(False, [{'id': 'a'}]), (True, [])])
@@ -56,6 +62,8 @@ def test_analysis_only_and_abstention_never_submit(harness, validate, proposals)
     skills.analyze.return_value = report(proposals)
     graph.run(state)
     assert snapshots[-1]['status'] == 'completed'
+    assert snapshots[-1]['agent_council']['status'] == 'planned_not_dispatched'
+    assert snapshots[-1]['agent_council']['plan']['agent_count'] == 40
     skills.submit.assert_not_called()
 
 
