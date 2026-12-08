@@ -165,7 +165,7 @@ def decide_trade_approval_proposal(
             raise TradeApprovalError("Invalid proposal identifier.") from exc
         lookup_sql = """
             SELECT id, status, callback_token_hash, telegram_chat_id,
-                   telegram_user_id, expires_at
+                   telegram_user_id, expires_at, decision_user_id, decision_source
             FROM qd_trade_approval_proposals
             WHERE proposal_key = %s
             FOR UPDATE
