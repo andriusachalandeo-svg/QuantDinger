@@ -4,7 +4,9 @@ Telegram decisions are persisted only. This module never submits exchange orders
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
+import json
 import os
 from typing import Any, Mapping
 from urllib.parse import urlparse
@@ -142,6 +144,51 @@ def send_trade_approval_message(
     })
 
 
+def _existing_proposal_for_idempotency(
+    *, idempotency_key: str, snapshot: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    canonical = json.dumps(
+        snapshot,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    snapshot_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT id, proposal_key, status, snapshot_sha256, expires_at,
+                       execution_command_id
+                FROM qd_trade_approval_proposals
+                WHERE idempotency_key = %s
+                LIMIT 1
+                """,
+                (str(idempotency_key),),
+            )
+            row = cur.fetchone()
+        finally:
+            cur.close()
+    if not row:
+        return None
+    existing_hash = str(row.get("snapshot_sha256") or "")
+    if not hmac.compare_digest(existing_hash, snapshot_hash):
+        raise TelegramApprovalError(
+            "An idempotency key was reused with a different trade proposal."
+        )
+    return {
+        "proposal_id": int(row.get("id") or 0),
+        "proposal_key": str(row.get("proposal_key") or ""),
+        "status": str(row.get("status") or ""),
+        "expires_at": str(row.get("expires_at") or ""),
+        "execution_command_id": int(row.get("execution_command_id") or 0),
+        "existing": True,
+        "telegram_message_id": 0,
+    }
+
+
 def create_and_send_trade_approval_proposal(
     *,
     user_id: int,
@@ -151,6 +198,12 @@ def create_and_send_trade_approval_proposal(
 ) -> dict[str, Any]:
     """Persist and deliver one proposal; cancel it if Telegram delivery fails."""
     _token, chat_id, telegram_user_id, _secret = _telegram_config()
+    existing = _existing_proposal_for_idempotency(
+        idempotency_key=idempotency_key,
+        snapshot=snapshot,
+    )
+    if existing is not None:
+        return existing
     proposal = create_trade_approval_proposal(
         user_id=user_id,
         snapshot=snapshot,
