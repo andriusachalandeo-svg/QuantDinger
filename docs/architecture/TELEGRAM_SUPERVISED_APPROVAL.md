@@ -27,7 +27,7 @@ The webhook URL is `POST /api/webhooks/telegram/trade-approval`. Configure these
 
 After deploying the API endpoint with these variables, call `configure_telegram_webhook()` from a trusted administrative setup task to register the HTTPS URL with Telegram. Do not expose this helper as a public unauthenticated endpoint.
 
-**Not implemented yet:** proposal creation is not yet wired into the live strategy order gateway; there is no approved-command outbox/consumer, independent final risk validation, or post-approval execution worker. The unconditional live execution guard must remain enabled. Do not merge/deploy this workflow as a live trading capability until those remaining components and tests are complete.
+**Not implemented yet:** proposal creation is not yet wired into the live strategy order gateway; there is no approved-command outbox consumer or post-approval execution worker. A fail-closed preflight helper (`app/services/trade_approval_risk_review.py`) now checks required proposal fields and reuses the existing strategy-position account-risk snapshot, but it is deliberately advisory: it always returns `execution_authorized=false` and cannot mark a command ready. The current account snapshot is not exchange-authoritative and does not prove free collateral, fresh executable quotes, spread/slippage, stop-loss validity, market status, or kill-switch state. Keep the unconditional live execution guard enabled. The unconditional live execution guard must remain enabled. Do not merge/deploy this workflow as a live trading capability until those remaining components and tests are complete.
 
 ## Non-negotiable invariants
 
