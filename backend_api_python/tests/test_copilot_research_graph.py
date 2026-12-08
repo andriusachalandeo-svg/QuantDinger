@@ -184,3 +184,16 @@ def test_capability_adapter_reuses_failed_job_without_retry(monkeypatch):
     state = initial(report_id=3, proposal={'id': 'a'})
     assert ResearchSkills().submit(state) == 'existing-failed-job'
     submit.assert_not_called()
+
+
+def test_ambiguous_specialist_call_is_not_repeated(harness):
+    graph, skills, snapshots = harness
+    state = initial(phase='council', agent_council={
+        'status': 'running',
+        'plan': {'assignments': [{'agent_id': 'technical'}] * 40, 'task': {'objective': 'test'}},
+        'findings': [],
+    }, council_cursor=0, council_call_started=True)
+    graph.run(state)
+    assert snapshots[-1]['status'] == 'attention'
+    assert snapshots[-1]['error'] == 'agentCouncil.interrupted'
+    skills.run_agent.assert_not_called()
