@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from importlib import import_module
 
 import pytest
@@ -147,7 +148,7 @@ def test_live_strategy_start_and_user_requested_live_close_are_blocked(
 
     app = Flask(__name__)
     with app.test_request_context(path, method="POST", json=payload):
-        handler = getattr(module, handler_name).__wrapped__
+        handler = inspect.unwrap(getattr(module, handler_name))
         response = handler(7)
 
     assert response.status_code == 423
@@ -155,9 +156,8 @@ def test_live_strategy_start_and_user_requested_live_close_are_blocked(
         "live_trading_disabled:telegram_supervised_approval_not_integrated"
     )
 
-def test_quick_trade_live_mutation_handlers_are_blocked():
-    import inspect
 
+def test_quick_trade_live_mutation_handlers_are_blocked():
     from app.routes import quick_trade
 
     app = Flask(__name__)
