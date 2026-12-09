@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import threading
@@ -235,9 +236,12 @@ class StrategyV2OrderGateway:
         if intent.existing and intent.status == "ai_rejected":
             return None
         if intent.existing and intent.status not in {"failed", "cancelled", "rejected"}:
-            pending_id = self._pending_id(key)
-            if pending_id:
-                return pending_id
+            # Live signals must pass through Telegram approval on every retry.
+            # A previously queued pending_orders row is never proof of approval.
+            if request.execution_mode != "live":
+                pending_id = self._pending_id(key)
+                if pending_id:
+                    return pending_id
         if intent.id <= 0:
             raise RuntimeError("strategyV2.orderIntentPersistenceFailed")
 
@@ -284,6 +288,68 @@ class StrategyV2OrderGateway:
                     cur.close()
                 self._latch_ai_rejection(request)
                 return None
+
+        if request.execution_mode == "live":
+            # Live orders are proposals only at this boundary. Do not create a
+            # pending_orders row until a separate, fully verified execution
+            # authorization path exists.
+            action = str(request.action or "").strip().lower()
+            closing = action.startswith(("close_", "reduce_"))
+            if action.endswith("_long"):
+                side = "sell" if closing else "buy"
+            elif action.endswith("_short"):
+                side = "buy" if closing else "sell"
+            else:
+                raise RuntimeError("strategyV2.telegramApprovalUnsupportedAction")
+
+            if int(request.credential_id or 0) <= 0 or not str(request.exchange_id or "").strip():
+                raise RuntimeError("strategyV2.telegramApprovalAccountContextMissing")
+
+            protection = dict(request.protection or {})
+            snapshot = {
+                "strategy_id": int(request.strategy_id),
+                "strategy_run_id": int(request.strategy_run_id),
+                "order_intent_id": int(intent.id),
+                "credential_id": int(request.credential_id),
+                "exchange": str(request.exchange_id),
+                "exchange_id": str(request.exchange_id),
+                "market_type": str(request.market_type),
+                "symbol": str(request.symbol),
+                "side": side,
+                "action": action,
+                "quantity": float(request.quantity),
+                "amount": float(request.quantity) * float(request.reference_price),
+                "reference_price": float(request.reference_price),
+                "price": float(request.limit_price or 0.0),
+                "leverage": float(request.leverage),
+                "order_type": str(request.order_type),
+                "execution_algo": str(request.execution_algo),
+                "margin_mode": str(request.margin_mode),
+                "protection": protection,
+                "sizing": dict(request.sizing or {}),
+                "reason": str(request.reason or ""),
+                "quote_timestamp": int(request.signal_timestamp),
+                "execution_mode": "live",
+                "client_order_id": client_order_id,
+            }
+            approval_key = "strategy-v2:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
+            try:
+                from app.services.telegram_trade_approval import (
+                    create_and_send_trade_approval_proposal,
+                )
+
+                create_and_send_trade_approval_proposal(
+                    user_id=int(request.user_id),
+                    snapshot=snapshot,
+                    idempotency_key=approval_key,
+                )
+            except Exception as exc:
+                # Delivery/configuration errors must never fall through to the
+                # ordinary pending-order queue.
+                raise RuntimeError(
+                    "strategyV2.telegramApprovalProposalFailed"
+                ) from exc
+            return None
 
         payload = {
             "strategy_id": request.strategy_id,
