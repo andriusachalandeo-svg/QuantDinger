@@ -151,8 +151,9 @@ def test_live_strategy_start_and_user_requested_live_close_are_blocked(
         handler = inspect.unwrap(getattr(module, handler_name))
         response = handler(7)
 
-    assert response.status_code == 423
-    assert response.get_json()["msg"] == (
+    # The unwrapped Flask handler returns Flask's (response, status) tuple.
+    assert response[1] == 423
+    assert response[0].get_json()["msg"] == (
         "live_trading_disabled:telegram_supervised_approval_not_integrated"
     )
 
