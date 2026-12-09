@@ -138,3 +138,19 @@ def test_strategy_scope_rejects_strategy_not_owned_by_user(monkeypatch):
     assert review._strategy_scope_violations(
         user_id=7, strategy_id=12, credential_id=4, market_type="swap"
     ) == ["proposal.strategy_not_owned_by_user"]
+
+
+
+def test_close_action_requires_position_aware_review_before_account_risk(monkeypatch):
+    monkeypatch.setattr(review, "_strategy_scope_violations", lambda **kwargs: [])
+    called = []
+    monkeypatch.setattr(review, "account_risk_snapshot", lambda **kwargs: called.append(kwargs))
+    snapshot = _valid_snapshot("sell")
+    snapshot["action"] = "close_long"
+
+    result = review.review_approved_trade_snapshot(user_id=7, snapshot=snapshot)
+
+    assert result["passed"] is False
+    assert result["execution_authorized"] is False
+    assert result["violations"] == ["proposal.position_aware_close_review_required"]
+    assert called == []
