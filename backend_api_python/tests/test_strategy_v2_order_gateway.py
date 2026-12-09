@@ -455,6 +455,13 @@ def test_live_submit_creates_telegram_proposal_without_queueing_pending_order(
         return {"proposal_id": 17, "status": "pending_approval"}
 
     monkeypatch.setattr(live_execution, "OrderIntentService", _IntentService)
+    # This test isolates Telegram proposal routing; exit-size backoff has
+    # separate database-backed coverage above.
+    monkeypatch.setattr(
+        StrategyV2OrderGateway,
+        "_exit_size_retry_deferred",
+        lambda self, request: False,
+    )
     monkeypatch.setattr(
         live_execution,
         "get_db_connection",
