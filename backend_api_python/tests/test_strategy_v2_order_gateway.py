@@ -203,6 +203,11 @@ def test_ai_rejection_is_latched_until_the_signal_disappears(monkeypatch):
 
     monkeypatch.setattr(live_execution, "OrderIntentService", _IntentService)
     monkeypatch.setattr(
+        StrategyV2OrderGateway,
+        "_exit_size_retry_deferred",
+        lambda self, request: False,
+    )
+    monkeypatch.setattr(
         live_execution,
         "get_db_connection",
         lambda: _Db(_Cursor({})),
