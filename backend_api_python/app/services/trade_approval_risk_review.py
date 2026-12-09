@@ -128,6 +128,18 @@ def review_approved_trade_snapshot(
             "blocking_requirements": ["complete_immutable_proposal"],
         }
 
+    # Closing/reducing orders need a position-specific review. Treating the
+    # exchange order side ("sell" to close a long) as a new short exposure
+    # would misstate risk, so this generic preflight must reject them.
+    action = str(snapshot.get("action") or "").strip().lower()
+    if action.startswith(("close_", "reduce_")):
+        return {
+            "passed": False,
+            "execution_authorized": False,
+            "violations": ["proposal.position_aware_close_review_required"],
+            "blocking_requirements": ["authoritative_position_and_reduce_only_validation"],
+        }
+
     try:
         strategy_id = int(numbers["strategy_id"])
         credential_id = int(numbers["credential_id"])
