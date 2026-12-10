@@ -11,6 +11,7 @@ from typing import Any
 
 from app.services.quick_trade.credentials import load_credential
 from app.services.live_trading.factory import create_client
+from app.services.trade_approval_exchange_evidence import normalize_readonly_evidence
 
 
 _SUPPORTED = {"binance", "okx", "bybit", "bitget"}
@@ -191,6 +192,8 @@ def collect_readonly_exchange_probe(
         return result
 
     client = None
+    account = None
+    quote = None
     failures = []
     try:
         client = create_client(config, market_type=result["market_type"], user_id=int(user_id))
@@ -227,6 +230,22 @@ def collect_readonly_exchange_probe(
                 close()
             except Exception:
                 failures.append("client_close_failed")
+
+    result["exchange_evidence"] = normalize_readonly_evidence(
+        exchange_id,
+        account,
+        quote,
+        symbol=str(symbol).strip(),
+        observed_at=float(result["observed_at"]),
+    )
+    collateral = result["exchange_evidence"]["collateral"]
+    quote_evidence = result["exchange_evidence"]["quote"]
+    result["free_collateral_read_ok"] = bool(collateral.get("available"))
+    result["quote_freshness_verifiable"] = bool(quote_evidence.get("freshness_verifiable"))
+    if not result["free_collateral_read_ok"]:
+        failures.append(str(collateral.get("reason") or "free_collateral_unavailable"))
+    if not result["quote_freshness_verifiable"]:
+        failures.append("quote_exchange_timestamp_unavailable")
 
     result["status"] = (
         "read_only_probe_complete"
