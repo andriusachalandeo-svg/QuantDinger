@@ -254,6 +254,8 @@ def collect_readonly_exchange_probe(
             and result["positions_read_ok"]
             and result["quote_read_ok"]
             and result["top_of_book_read_ok"]
+            and result["free_collateral_read_ok"]
+            and result["quote_freshness_verifiable"]
         )
         else "incomplete"
     )
