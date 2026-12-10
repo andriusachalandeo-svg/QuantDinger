@@ -30,6 +30,42 @@ def _read_account(client: Any, exchange_id: str) -> Any:
     raise RuntimeError("read_only_account_endpoint_unavailable")
 
 
+def _account_response_ok(account: Any, exchange_id: str) -> bool:
+    """Accept only a successful, structurally valid exchange account response."""
+    if not isinstance(account, dict):
+        return False
+
+    if exchange_id == "binance":
+        # Binance Futures account information is a direct object, not an
+        # {code, data} envelope. Error payloads may contain a negative code.
+        code = account.get("code")
+        if code not in (None, "", 0, "0"):
+            try:
+                if int(code) < 0:
+                    return False
+            except (TypeError, ValueError, OverflowError):
+                return False
+        return isinstance(account.get("assets"), list)
+
+    if exchange_id == "okx":
+        return str(account.get("code") or "") == "0" and isinstance(account.get("data"), list)
+
+    if exchange_id == "bybit":
+        try:
+            ret_code = int(account.get("retCode", -1))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        result = account.get("result")
+        return ret_code == 0 and isinstance(result, dict) and isinstance(result.get("list"), list)
+
+    if exchange_id == "bitget":
+        code = str(account.get("code") or "")
+        data = account.get("data")
+        return code in ("00000", "0") and isinstance(data, list)
+
+    return False
+
+
 def _read_positions(client: Any, exchange_id: str) -> Any:
     method = getattr(client, "get_positions", None)
     if not callable(method):
@@ -109,7 +145,9 @@ def collect_readonly_exchange_probe(
         client = create_client(config, market_type=result["market_type"], user_id=int(user_id))
         try:
             account = _read_account(client, exchange_id)
-            result["account_read_ok"] = account is not None
+            result["account_read_ok"] = _account_response_ok(account, exchange_id)
+            if not result["account_read_ok"]:
+                failures.append("account_response_invalid_or_unsuccessful")
         except Exception:
             failures.append("account_read_failed")
         try:
