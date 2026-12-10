@@ -58,5 +58,5 @@ jobs:
             tests/test_strategy_v2_order_gateway.py \
             tests/test_telegram_trade_approval.py \
             tests/test_trade_approval_risk_review.py \
-            tests/test_trade_approval_command_consumer.py
+            tests/test_trade_approval_command_consumer.py \\
             tests/test_trade_approval_exchange_probe.py
