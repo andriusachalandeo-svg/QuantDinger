@@ -154,3 +154,62 @@ def test_close_action_requires_position_aware_review_before_account_risk(monkeyp
     assert result["execution_authorized"] is False
     assert result["violations"] == ["proposal.position_aware_close_review_required"]
     assert called == []
+
+
+
+def _valid_exchange_evidence():
+    return {
+        "free_collateral": 1000, "required_margin": 100,
+        "bid": 49999, "ask": 50001, "quote_timestamp": 1000,
+        "market_status": "open", "account_permission": True,
+        "kill_switch_active": False, "spread_bps": 2,
+        "estimated_slippage_bps": 3, "reference_price": 50000,
+        "executable_price": 50001, "idempotency_supported": True,
+    }
+
+
+def _valid_exchange_policy():
+    return {
+        "quote_max_age_seconds": 5, "max_spread_bps": 10,
+        "max_slippage_bps": 10, "max_price_deviation_bps": 10,
+    }
+
+
+def test_authoritative_exchange_evidence_requires_fresh_quote_and_explicit_policy():
+    evidence = _valid_exchange_evidence()
+    policy = _valid_exchange_policy()
+    assert review.validate_authoritative_exchange_evidence(
+        evidence=evidence, policy=policy, now=1002
+    ) == []
+
+    violations = review.validate_authoritative_exchange_evidence(
+        evidence=evidence, policy=policy, now=1010
+    )
+    assert "exchange.quote_stale" in violations
+
+
+def test_authoritative_exchange_evidence_rejects_missing_balance_permission_and_kill_switch():
+    evidence = _valid_exchange_evidence()
+    evidence["free_collateral"] = 0
+    evidence["account_permission"] = False
+    evidence["kill_switch_active"] = True
+    violations = review.validate_authoritative_exchange_evidence(
+        evidence=evidence, policy=_valid_exchange_policy(), now=1001
+    )
+    assert "exchange.insufficient_free_collateral" in violations
+    assert "exchange.account_permission_denied" in violations
+    assert "exchange.kill_switch_active_or_unknown" in violations
+
+
+def test_authoritative_exchange_evidence_is_unavailable_by_default_and_never_authorizes():
+    monkeypatch = __import__("pytest").MonkeyPatch()
+    monkeypatch.setattr(review, "_strategy_scope_violations", lambda **kwargs: [])
+    monkeypatch.setattr(review, "account_risk_limits", lambda config: {})
+    monkeypatch.setattr(review, "account_risk_snapshot", lambda **kwargs: {
+        "allowed": True, "violations": [],
+    })
+    result = review.review_approved_trade_snapshot(user_id=7, snapshot=_valid_snapshot())
+    assert result["execution_authorized"] is False
+    assert result["passed"] is False
+    assert "exchange.authoritative_evidence_unavailable" in result["violations"]
+    monkeypatch.undo()
