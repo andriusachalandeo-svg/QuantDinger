@@ -201,8 +201,7 @@ def test_authoritative_exchange_evidence_rejects_missing_balance_permission_and_
     assert "exchange.kill_switch_active_or_unknown" in violations
 
 
-def test_authoritative_exchange_evidence_is_unavailable_by_default_and_never_authorizes():
-    monkeypatch = __import__("pytest").MonkeyPatch()
+def test_authoritative_exchange_evidence_is_unavailable_by_default_and_never_authorizes(monkeypatch):
     monkeypatch.setattr(review, "_strategy_scope_violations", lambda **kwargs: [])
     monkeypatch.setattr(review, "account_risk_limits", lambda config: {})
     monkeypatch.setattr(review, "account_risk_snapshot", lambda **kwargs: {
@@ -212,4 +211,3 @@ def test_authoritative_exchange_evidence_is_unavailable_by_default_and_never_aut
     assert result["execution_authorized"] is False
     assert result["passed"] is False
     assert "exchange.authoritative_evidence_unavailable" in result["violations"]
-    monkeypatch.undo()
