@@ -30,8 +30,9 @@ def test_valid_snapshot_runs_account_risk_but_never_authorizes_execution(monkeyp
     result = review.review_approved_trade_snapshot(user_id=7, snapshot=_valid_snapshot())
     assert result["execution_authorized"] is False
     assert result["passed"] is False
-    assert result["reason"] == "preflight_only_execution_gate_remains_closed"
-    assert "exchange_authoritative_available_balance" in result["blocking_requirements"]
+    assert result["reason"] == "authoritative_exchange_evidence_rejected_or_unavailable"
+    assert "exchange.authoritative_evidence_unavailable" in result["violations"]
+    assert result["execution_authorized"] is False
     assert called[0]["proposed_side"] == "long"
 
 
