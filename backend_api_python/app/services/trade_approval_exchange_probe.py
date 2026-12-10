@@ -72,8 +72,8 @@ def collect_readonly_exchange_probe(
     if exchange_id not in _SUPPORTED:
         result["reason"] = "exchange_not_supported_by_readonly_probe"
         return result
-    if result["market_type"] not in {"spot", "swap"} or not str(symbol or "").strip():
-        result["reason"] = "invalid_market_or_symbol"
+    if result["market_type"] != "swap" or not str(symbol or "").strip():
+        result["reason"] = "probe_currently_supports_swap_markets_only_or_symbol_missing"
         return result
 
     client = None
