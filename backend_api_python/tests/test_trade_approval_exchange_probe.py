@@ -36,6 +36,7 @@ def test_readonly_probe_uses_only_account_position_and_quote_reads(monkeypatch):
     assert result["account_read_ok"] is True
     assert result["positions_read_ok"] is True
     assert result["quote_read_ok"] is True
+    assert result["top_of_book_read_ok"] is False
     assert result["execution_authorized"] is False
     assert client.calls == ["account", "positions", ("ticker", "BTC/USDT"), "close"]
     assert not any("order" in str(call).lower() for call in client.calls)
@@ -170,3 +171,33 @@ def test_bitget_ticker_does_not_invent_bid_ask(monkeypatch):
     assert result["last"] == 100
     assert "bid" not in result
     assert "ask" not in result
+
+
+
+def test_top_of_book_requires_real_positive_bid_and_ask_for_each_exchange():
+    cases = (
+        ("binance", {"bid": "99", "ask": "101"}),
+        ("okx", {"bidPx": "99", "askPx": "101"}),
+        ("bybit", {"bid1Price": "99", "ask1Price": "101"}),
+        ("bitget", {"bid": "99", "ask": "101"}),
+    )
+    for exchange_id, quote in cases:
+        assert probe._has_top_of_book(quote, exchange_id) is True
+        assert probe._has_top_of_book({"last": "100"}, exchange_id) is False
+        assert probe._has_top_of_book({"bid": "0", "ask": "101"}, exchange_id) is False
+
+
+def test_probe_does_not_call_last_price_a_top_of_book_quote(monkeypatch):
+    client = FakeClient()
+    monkeypatch.setattr(probe, "load_credential", lambda credential_id, user_id: {
+        "exchange_id": "binance", "api_key": "key", "secret_key": "secret"
+    })
+    monkeypatch.setattr(probe, "create_client", lambda *args, **kwargs: client)
+
+    result = probe.collect_readonly_exchange_probe(
+        user_id=7, credential_id=11, market_type="swap", symbol="BTC/USDT"
+    )
+
+    assert result["quote_read_ok"] is True
+    assert result["top_of_book_read_ok"] is False
+    assert result["execution_authorized"] is False
