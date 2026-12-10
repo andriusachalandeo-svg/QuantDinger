@@ -59,3 +59,4 @@ jobs:
             tests/test_telegram_trade_approval.py \
             tests/test_trade_approval_risk_review.py \
             tests/test_trade_approval_command_consumer.py
+            tests/test_trade_approval_exchange_probe.py
