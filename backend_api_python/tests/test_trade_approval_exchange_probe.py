@@ -91,6 +91,10 @@ def test_readonly_probe_keeps_execution_disabled_when_credential_is_missing(monk
 
 def test_okx_swap_probe_requests_swap_instrument_ticker(monkeypatch):
     class OkxFake(FakeClient):
+        def get_balance(self):
+            self.calls.append("account")
+            return {"code": "0", "data": []}
+
         def get_positions(self, *, inst_type="SWAP"):
             self.calls.append(("positions", inst_type))
             return {"code": "0", "data": []}
