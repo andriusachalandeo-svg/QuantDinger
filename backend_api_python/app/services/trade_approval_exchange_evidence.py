@@ -1,8 +1,9 @@
 """Conservative normalization of read-only exchange account and quote evidence.
 
-Only explicit exchange-reported available collateral is accepted. Missing or
-ambiguous fields remain unavailable; wallet equity is never treated as free
-collateral. This module does not authorize or submit orders.
+Only Binance Futures' explicit per-asset availableBalance is currently accepted
+as free collateral. Other adapters expose fields whose account/product semantics
+are not yet proven equivalent; those remain unavailable (fail-closed).
+This module never authorizes or submits orders.
 """
 from __future__ import annotations
 
@@ -31,54 +32,28 @@ def _quote_asset(symbol: str) -> str:
 def normalize_free_collateral(
     exchange_id: str, account: Any, *, collateral_asset: str = "USDT"
 ) -> dict[str, Any]:
-    """Return explicitly reported free collateral for the requested settlement asset.
-
-    Supported fields are intentionally narrow. No total equity, wallet balance,
-    or cross-margin total is substituted when a free/available field is absent.
-    """
+    """Return free collateral only when its exchange/product semantics are verified."""
     exchange = str(exchange_id or "").strip().lower()
     asset = str(collateral_asset or "").strip().upper()
-    rows: list[dict[str, Any]] = []
-    candidates: tuple[str, ...] = ()
-
     if not isinstance(account, dict):
         return {"available": False, "reason": "account_payload_invalid"}
 
-    if exchange == "binance":
-        rows = account.get("assets") if isinstance(account.get("assets"), list) else []
-        candidates = ("availableBalance",)
-        asset_keys = ("asset",)
-    elif exchange == "okx":
-        data = account.get("data")
-        first = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
-        details = first.get("details") if isinstance(first.get("details"), list) else []
-        rows = [row for row in details if isinstance(row, dict)]
-        candidates = ("availEq",)
-        asset_keys = ("ccy",)
-    elif exchange == "bybit":
-        result = account.get("result")
-        wallets = result.get("list") if isinstance(result, dict) else []
-        wallets = wallets if isinstance(wallets, list) else []
-        rows = []
-        for wallet in wallets:
-            if not isinstance(wallet, dict):
-                continue
-            coins = wallet.get("coin")
-            if isinstance(coins, list):
-                rows.extend(row for row in coins if isinstance(row, dict))
-        candidates = ("availableToWithdraw",)
-        asset_keys = ("coin")
-    elif exchange == "bitget":
-        data = account.get("data")
-        rows = data if isinstance(data, list) else []
-        candidates = ("available", "availableBalance")
-        asset_keys = ("coin", "coinName", "marginCoin")
-    else:
+    # Binance USD-M Futures account assets report availableBalance per asset.
+    if exchange != "binance":
+        if exchange in {"okx", "bybit", "bitget"}:
+            return {
+                "available": False,
+                "reason": "exchange_free_collateral_semantics_not_verified",
+                "asset": asset,
+            }
         return {"available": False, "reason": "exchange_unsupported"}
 
+    rows = account.get("assets")
+    if not isinstance(rows, list):
+        return {"available": False, "reason": "account_assets_unavailable", "asset": asset}
     matching = [
         row for row in rows
-        if any(str(row.get(key) or "").strip().upper() == asset for key in asset_keys)
+        if isinstance(row, dict) and str(row.get("asset") or "").strip().upper() == asset
     ]
     if len(matching) != 1:
         return {
@@ -88,21 +63,21 @@ def normalize_free_collateral(
         }
 
     row = matching[0]
-    for field in candidates:
-        if field in row and row.get(field) not in (None, ""):
-            amount = _finite_nonnegative(row.get(field))
-            if amount is None:
-                return {"available": False, "reason": "collateral_value_invalid", "asset": asset}
-            return {
-                "available": True,
-                "asset": asset,
-                "amount": amount,
-                "source_field": field,
-            }
+    raw_amount = row.get("availableBalance")
+    if raw_amount in (None, ""):
+        return {
+            "available": False,
+            "reason": "explicit_free_collateral_field_unavailable",
+            "asset": asset,
+        }
+    amount = _finite_nonnegative(raw_amount)
+    if amount is None:
+        return {"available": False, "reason": "collateral_value_invalid", "asset": asset}
     return {
-        "available": False,
-        "reason": "explicit_free_collateral_field_unavailable",
+        "available": True,
         "asset": asset,
+        "amount": amount,
+        "source_field": "availableBalance",
     }
 
 
