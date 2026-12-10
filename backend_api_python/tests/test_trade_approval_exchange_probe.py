@@ -201,3 +201,35 @@ def test_probe_does_not_call_last_price_a_top_of_book_quote(monkeypatch):
     assert result["quote_read_ok"] is True
     assert result["top_of_book_read_ok"] is False
     assert result["execution_authorized"] is False
+
+def test_bybit_ticker_preserves_exchange_top_of_book(monkeypatch):
+    from app.services.live_trading.bybit import BybitClient
+
+    client = object.__new__(BybitClient)
+    client.category = "linear"
+    calls = []
+    monkeypatch.setattr(
+        client,
+        "_public_request",
+        lambda method, endpoint, params=None: (
+            calls.append((method, endpoint, params)) or {
+                "result": {
+                    "list": [{
+                        "symbol": "BTCUSDT",
+                        "lastPrice": "100",
+                        "bid1Price": "99.9",
+                        "ask1Price": "100.1",
+                    }]
+                }
+            }
+        ),
+    )
+
+    result = client.get_ticker(symbol="BTC/USDT")
+
+    assert result["bid1Price"] == "99.9"
+    assert result["ask1Price"] == "100.1"
+    assert calls == [
+        ("GET", "/v5/market/tickers", {"category": "linear", "symbol": "BTCUSDT"})
+    ]
+    assert probe._has_top_of_book(result, "bybit") is True
