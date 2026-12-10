@@ -156,6 +156,24 @@ def consume_approved_trade_commands(
                 report = review_approved_trade_snapshot(
                     user_id=int(command["user_id"]), snapshot=payload
                 )
+                # Independent read-only broker probe. This is diagnostic only:
+                # it is deliberately NOT passed as authoritative risk evidence,
+                # because balance parsing, executable bid/ask, market status,
+                # permissions, kill switch and idempotency are not yet unified.
+                try:
+                    from app.services.trade_approval_exchange_probe import collect_readonly_exchange_probe
+                    report["exchange_readonly_probe"] = collect_readonly_exchange_probe(
+                        user_id=int(command["user_id"]),
+                        credential_id=int(payload["credential_id"]),
+                        market_type=str(payload["market_type"]),
+                        symbol=str(payload["symbol"]),
+                    )
+                except Exception:
+                    report["exchange_readonly_probe"] = {
+                        "status": "unavailable",
+                        "execution_authorized": False,
+                        "reason": "probe_internal_error",
+                    }
                 report["execution_authorized"] = False
                 report["consumer"] = "telegram_approval_risk_preflight"
         except Exception as exc:
