@@ -273,6 +273,28 @@ class BinanceFuturesClient(BaseRestClient):
         except Exception:
             return 0.0
 
+    def get_ticker(self, *, symbol: str) -> Dict[str, Any]:
+        """Return the live best bid/ask for a USDT-M futures symbol.
+
+        Endpoint: GET /fapi/v1/ticker/bookTicker. This is a read-only
+        market-data request; it does not place or modify orders.
+        """
+        sym = to_binance_futures_symbol(symbol)
+        if not sym:
+            return {}
+        raw = self._public_request(
+            "GET", "/fapi/v1/ticker/bookTicker", params={"symbol": sym}
+        )
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            "symbol": str(raw.get("symbol") or sym),
+            "bid": raw.get("bidPrice"),
+            "ask": raw.get("askPrice"),
+            "bidQty": raw.get("bidQty"),
+            "askQty": raw.get("askQty"),
+        }
+
     def get_funding_payments(self, *, symbol: str, start_time_ms: int, end_time_ms: int, limit: int = 100):
         sym = to_binance_futures_symbol(symbol)
         raw = self._signed_request(
