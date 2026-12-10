@@ -93,7 +93,7 @@ def test_okx_swap_probe_requests_swap_instrument_ticker(monkeypatch):
     class OkxFake(FakeClient):
         def get_balance(self):
             self.calls.append("account")
-            return {"code": "0", "data": []}
+            return {"code": "0", "data": [{"details": [{"ccy": "USDT", "availEq": "100"}]}]}
 
         def get_positions(self, *, inst_type="SWAP"):
             self.calls.append(("positions", inst_type))
@@ -101,7 +101,7 @@ def test_okx_swap_probe_requests_swap_instrument_ticker(monkeypatch):
 
         def get_ticker(self, *, symbol, market_type="spot"):
             self.calls.append(("ticker", symbol, market_type))
-            return {"bidPx": "99", "askPx": "101", "last": "100"}
+            return {"bidPx": "99", "askPx": "101", "last": "100", "ts": "1700000000000"}
 
     client = OkxFake()
     monkeypatch.setattr(probe, "load_credential", lambda credential_id, user_id: {
