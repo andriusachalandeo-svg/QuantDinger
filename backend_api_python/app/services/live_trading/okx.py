@@ -561,14 +561,21 @@ class OkxClient(BaseRestClient):
         code, data, _ = self._request("GET", "/api/v5/public/time")
         return code == 200 and isinstance(data, dict)
 
-    def get_ticker(self, *, inst_id: str = "", symbol: str = "") -> Dict[str, Any]:
+    def get_ticker(
+        self, *, inst_id: str = "", symbol: str = "", market_type: str = "spot"
+    ) -> Dict[str, Any]:
         """
         Get ticker price for an instrument.
-        
+
         Endpoint: GET /api/v5/market/ticker?instId=...
         """
         if not inst_id and symbol:
-            inst_id = to_okx_spot_inst_id(symbol)
+            mt = str(market_type or "spot").strip().lower()
+            inst_id = (
+                to_okx_swap_inst_id(symbol)
+                if mt in {"swap", "future", "futures", "perp", "perpetual"}
+                else to_okx_spot_inst_id(symbol)
+            )
         if not inst_id:
             return {}
         raw = self._public_request("GET", "/api/v5/market/ticker", params={"instId": inst_id})
