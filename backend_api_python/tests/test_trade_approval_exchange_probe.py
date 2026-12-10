@@ -116,7 +116,12 @@ def test_okx_swap_probe_requests_swap_instrument_ticker(monkeypatch):
     assert result["quote_read_ok"] is True
     assert result["positions_read_ok"] is True
     assert result["top_of_book_read_ok"] is True
-    assert result["status"] == "read_only_probe_complete"
+    # OKX free-collateral semantics are deliberately unverified for now;
+    # valid quote/positions do not make the full evidence probe complete.
+    assert result["status"] == "incomplete"
+    assert result["free_collateral_read_ok"] is False
+    assert "exchange_free_collateral_semantics_not_verified" in result["failures"]
+    assert result["quote_freshness_verifiable"] is True
     assert ("ticker", "BTC/USDT", "swap") in client.calls
     assert result["execution_authorized"] is False
 
