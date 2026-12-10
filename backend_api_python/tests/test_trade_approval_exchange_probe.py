@@ -74,3 +74,13 @@ def test_readonly_probe_marks_missing_quote_as_incomplete(monkeypatch):
     assert result["status"] == "incomplete"
     assert result["quote_read_ok"] is False
     assert result["execution_authorized"] is False
+
+
+def test_readonly_probe_keeps_execution_disabled_when_credential_is_missing(monkeypatch):
+    monkeypatch.setattr(probe, "load_credential", lambda credential_id, user_id: {})
+    result = probe.collect_readonly_exchange_probe(
+        user_id=7, credential_id=11, market_type="swap", symbol="BTC/USDT"
+    )
+    assert result["status"] == "unavailable"
+    assert result["reason"] == "credential_unavailable"
+    assert result["execution_authorized"] is False
