@@ -132,9 +132,9 @@ def test_binance_ticker_reads_top_of_book_without_order_mutation(monkeypatch):
     assert calls == [("GET", "/fapi/v1/ticker/bookTicker", {"symbol": "BTCUSDT"})]
 
 def test_bitget_ticker_preserves_real_top_of_book_without_synthesizing(monkeypatch):
-    from app.services.live_trading.bitget import BitgetClient
+    from app.services.live_trading.bitget import BitgetMixClient
 
-    client = object.__new__(BitgetClient)
+    client = object.__new__(BitgetMixClient)
     monkeypatch.setattr(
         client,
         "_public_request",
@@ -157,9 +157,9 @@ def test_bitget_ticker_preserves_real_top_of_book_without_synthesizing(monkeypat
 
 
 def test_bitget_ticker_does_not_invent_bid_ask(monkeypatch):
-    from app.services.live_trading.bitget import BitgetClient
+    from app.services.live_trading.bitget import BitgetMixClient
 
-    client = object.__new__(BitgetClient)
+    client = object.__new__(BitgetMixClient)
     monkeypatch.setattr(
         client,
         "_public_request",
