@@ -52,6 +52,29 @@ def _read_quote(client: Any, exchange_id: str, market_type: str, symbol: str) ->
     return method(symbol=symbol)
 
 
+def _positive_price(value: Any) -> bool:
+    try:
+        number = float(str(value).replace(",", "").strip())
+        return number > 0 and number < float("inf")
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _has_top_of_book(quote: Any, exchange_id: str) -> bool:
+    if not isinstance(quote, dict):
+        return False
+    fields = {
+        "binance": ("bid", "ask"),
+        "okx": ("bidPx", "askPx"),
+        "bybit": ("bid1Price", "ask1Price"),
+        "bitget": ("bid", "ask"),
+    }.get(exchange_id)
+    if not fields:
+        return False
+    bid, ask = (quote.get(key) for key in fields)
+    return _positive_price(bid) and _positive_price(ask)
+
+
 def collect_readonly_exchange_probe(
     *, user_id: int, credential_id: int, market_type: str, symbol: str
 ) -> dict[str, Any]:
@@ -62,6 +85,7 @@ def collect_readonly_exchange_probe(
         "account_read_ok": False,
         "positions_read_ok": False,
         "quote_read_ok": False,
+        "top_of_book_read_ok": False,
         "execution_authorized": False,
     }
     config = load_credential(int(credential_id), int(user_id))
@@ -96,6 +120,7 @@ def collect_readonly_exchange_probe(
         try:
             quote = _read_quote(client, exchange_id, result["market_type"], str(symbol).strip())
             result["quote_read_ok"] = isinstance(quote, dict) and bool(quote)
+            result["top_of_book_read_ok"] = _has_top_of_book(quote, exchange_id)
         except Exception:
             failures.append("quote_read_failed")
     except Exception:
