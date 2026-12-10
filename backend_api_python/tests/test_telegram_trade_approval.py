@@ -44,7 +44,15 @@ def test_send_trade_approval_message_uses_authorized_chat_and_inline_decisions(
             "callback_secret": "c" * 43,
             "expires_at": "2030-01-01T00:00:00+00:00",
         },
-        snapshot={"symbol": "BTC/USDT", "side": "buy", "quantity": 0.01},
+        snapshot={
+            "symbol": "BTC/USDT", "side": "buy", "action": "open_long",
+            "quantity": 0.01, "reference_price": 50000, "leverage": 2,
+            "order_type": "limit", "execution_algo": "maker",
+            "exchange": "demo-exchange", "market_type": "swap",
+            "strategy_id": 12, "strategy_run_id": 34, "order_intent_id": 56,
+            "client_order_id": "qd-client-1", "margin_mode": "isolated",
+            "protection": {"stop_loss": 49000, "take_profit": 52000, "reduce_only": False},
+        },
     )
 
     assert result["message_id"] == 55
@@ -52,7 +60,15 @@ def test_send_trade_approval_message_uses_authorized_chat_and_inline_decisions(
     keyboard = captured["payload"]["reply_markup"]["inline_keyboard"][0]
     assert keyboard[0]["callback_data"] == f"a|42|{'c' * 43}"
     assert keyboard[1]["callback_data"] == f"r|42|{'c' * 43}"
-    assert "BTC/USDT" in captured["payload"]["text"]
+    message_text = captured["payload"]["text"]
+    assert "BTC/USDT" in message_text
+    assert "Dirección de orden: buy" in message_text
+    assert "Tipo de orden: limit" in message_text
+    assert "Exchange: demo-exchange" in message_text
+    assert "Stop loss: 49000" in message_text
+    assert "Take profit: 52000" in message_text
+    assert "ID de orden cliente: qd-client-1" in message_text
+    assert "NO ejecuta la orden" in message_text
 
 
 def test_telegram_webhook_rejects_invalid_secret(monkeypatch):
