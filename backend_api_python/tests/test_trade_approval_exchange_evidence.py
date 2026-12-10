@@ -5,22 +5,34 @@ from app.services.trade_approval_exchange_evidence import (
 )
 
 
-def test_normalizes_only_explicit_free_collateral_for_each_exchange():
+def test_normalizes_only_verified_binance_futures_free_collateral():
+    result = normalize_free_collateral(
+        "binance",
+        {"assets": [{"asset": "USDT", "availableBalance": "125.50"}]},
+        collateral_asset="USDT",
+    )
+    assert result == {
+        "available": True,
+        "asset": "USDT",
+        "amount": 125.5,
+        "source_field": "availableBalance",
+    }
+
+
+def test_other_exchanges_fail_closed_until_free_collateral_semantics_are_verified():
     cases = (
-        ("binance", {"assets": [{"asset": "USDT", "availableBalance": "125.50"}]}, 125.5),
-        ("okx", {"code": "0", "data": [{"details": [{"ccy": "USDT", "availEq": "80"}]}]}, 80.0),
+        ("okx", {"code": "0", "data": [{"details": [{"ccy": "USDT", "availEq": "80"}]}]}),
         ("bybit", {"retCode": 0, "result": {"list": [{"coin": [
             {"coin": "USDT", "availableToWithdraw": "45.25", "walletBalance": "900"}
-        ]}]}}, 45.25),
+        ]}]} }),
         ("bitget", {"code": "00000", "data": [
             {"coin": "USDT", "available": "30.75", "equity": "700"}
-        ]}, 30.75),
+        ]}),
     )
-    for exchange, account, expected in cases:
+    for exchange, account in cases:
         result = normalize_free_collateral(exchange, account, collateral_asset="USDT")
-        assert result["available"] is True
-        assert result["asset"] == "USDT"
-        assert result["amount"] == expected
+        assert result["available"] is False
+        assert result["reason"] == "exchange_free_collateral_semantics_not_verified"
 
 
 def test_never_substitutes_total_equity_or_wallet_balance_for_free_collateral():
