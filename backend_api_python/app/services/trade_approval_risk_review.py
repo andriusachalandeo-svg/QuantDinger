@@ -8,6 +8,8 @@ balance/quote check.
 from __future__ import annotations
 
 import json
+import math
+import time
 from typing import Any, Mapping
 
 from app.services.live_trading.account_risk import account_risk_snapshot, account_risk_limits
@@ -91,8 +93,81 @@ def _strategy_scope_violations(
     return violations
 
 
+def validate_authoritative_exchange_evidence(
+    *, evidence: Mapping[str, Any] | None, policy: Mapping[str, Any] | None,
+    now: float | None = None,
+) -> list[str]:
+    """Validate trusted adapter evidence against an explicit account risk policy.
+
+    Evidence must be fetched server-side from the selected broker/account after
+    approval. It must never be copied from the Telegram proposal or user input.
+    Missing evidence or policy is a veto.
+    """
+    if not isinstance(evidence, Mapping) or not isinstance(policy, Mapping):
+        return ["exchange.authoritative_evidence_unavailable"]
+
+    required = (
+        "free_collateral", "required_margin", "bid", "ask", "quote_timestamp",
+        "market_status", "account_permission", "kill_switch_active",
+        "spread_bps", "estimated_slippage_bps", "idempotency_supported",
+    )
+    missing = [key for key in required if key not in evidence or evidence.get(key) is None]
+    if missing:
+        return [f"exchange.missing_{key}" for key in missing]
+
+    def finite_number(value: Any) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+        return number if math.isfinite(number) and number >= 0 else 0.0
+
+    violations = []
+    free = finite_number(evidence.get("free_collateral"))
+    required_margin = finite_number(evidence.get("required_margin"))
+    bid = finite_number(evidence.get("bid"))
+    ask = finite_number(evidence.get("ask"))
+    spread = finite_number(evidence.get("spread_bps"))
+    slippage = finite_number(evidence.get("estimated_slippage_bps"))
+    quote_ts = finite_number(evidence.get("quote_timestamp"))
+    max_age = finite_number(policy.get("quote_max_age_seconds"))
+    max_spread = finite_number(policy.get("max_spread_bps"))
+    max_slippage = finite_number(policy.get("max_slippage_bps"))
+    max_deviation = finite_number(policy.get("max_price_deviation_bps"))
+    reference = finite_number(evidence.get("reference_price"))
+    executable = finite_number(evidence.get("executable_price"))
+
+    if not all((max_age, max_spread, max_slippage, max_deviation)):
+        violations.append("exchange.risk_policy_thresholds_missing_or_invalid")
+    if free <= 0 or required_margin <= 0 or free < required_margin:
+        violations.append("exchange.insufficient_free_collateral")
+    if bid <= 0 or ask <= 0 or ask < bid:
+        violations.append("exchange.invalid_order_book")
+    if quote_ts <= 0 or (float(now if now is not None else time.time()) - quote_ts) > max_age:
+        violations.append("exchange.quote_stale")
+    if str(evidence.get("market_status") or "").strip().lower() != "open":
+        violations.append("exchange.market_not_open")
+    if evidence.get("account_permission") is not True:
+        violations.append("exchange.account_permission_denied")
+    if evidence.get("kill_switch_active") is not False:
+        violations.append("exchange.kill_switch_active_or_unknown")
+    if spread > max_spread:
+        violations.append("exchange.spread_exceeds_policy")
+    if slippage > max_slippage:
+        violations.append("exchange.slippage_exceeds_policy")
+    if reference <= 0 or executable <= 0:
+        violations.append("exchange.executable_price_missing")
+    elif abs(executable - reference) / reference * 10000 > max_deviation:
+        violations.append("exchange.price_deviation_exceeds_policy")
+    if evidence.get("idempotency_supported") is not True:
+        violations.append("exchange.idempotency_unavailable")
+    return violations
+
+
 def review_approved_trade_snapshot(
-    *, user_id: int, snapshot: Mapping[str, Any]
+    *, user_id: int, snapshot: Mapping[str, Any],
+    exchange_evidence: Mapping[str, Any] | None = None,
+    exchange_risk_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return an auditable preflight report; execution is always denied here."""
     if not isinstance(snapshot, Mapping):
@@ -203,13 +278,31 @@ def review_approved_trade_snapshot(
             "blocking_requirements": blockers,
         }
 
-    # Deliberately no transition to READY: this repository's current account
-    # snapshot cannot prove exchange free collateral or a fresh executable quote.
+    exchange_violations = validate_authoritative_exchange_evidence(
+        evidence=exchange_evidence, policy=exchange_risk_policy
+    )
+    if exchange_violations:
+        return {
+            "passed": False,
+            "execution_authorized": False,
+            "violations": exchange_violations,
+            "account_risk": risk,
+            "blocking_requirements": blockers,
+            "reason": "authoritative_exchange_evidence_rejected_or_unavailable",
+        }
+
+    # Even a valid evidence package is not an execution authorization. A
+    # separate broker-boundary gate and reconciliation/idempotency workflow
+    # must be implemented and reviewed before any command can become executable.
     return {
         "passed": False,
         "execution_authorized": False,
         "violations": [],
         "account_risk": risk,
-        "blocking_requirements": blockers,
+        "blocking_requirements": [
+            "broker_boundary_execution_authorization",
+            "post_order_broker_reconciliation",
+            "position_aware_stop_loss_and_order_semantics",
+        ],
         "reason": "preflight_only_execution_gate_remains_closed",
     }
