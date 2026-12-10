@@ -80,23 +80,30 @@ def configure_telegram_webhook(webhook_url: str | None = None) -> dict[str, Any]
 def _proposal_message(snapshot: Mapping[str, Any], proposal_id: int, expires_at: str) -> str:
     fields = (
         ("symbol", "Activo"),
-        ("side", "Dirección"),
+        ("side", "Dirección de orden"),
         ("action", "Acción"),
-        ("order_type", "Tipo"),
+        ("order_type", "Tipo de orden"),
+        ("execution_algo", "Algoritmo"),
         ("quantity", "Cantidad"),
-        ("amount", "Importe"),
+        ("amount", "Importe estimado"),
         ("reference_price", "Precio de referencia"),
         ("price", "Precio límite"),
         ("leverage", "Apalancamiento"),
+        ("margin_mode", "Margen"),
         ("market_type", "Mercado"),
         ("exchange", "Exchange"),
         ("account", "Cuenta"),
+        ("credential_id", "ID de cuenta vinculada"),
+        ("strategy_id", "ID de estrategia"),
+        ("strategy_run_id", "ID de ejecución"),
+        ("order_intent_id", "ID de intención"),
+        ("client_order_id", "ID de orden cliente"),
         ("stop_loss", "Stop loss"),
         ("take_profit", "Take profit"),
         ("estimated_risk", "Riesgo estimado"),
         ("risk_pct", "Riesgo porcentual"),
         ("time_in_force", "Vigencia"),
-        ("quote_timestamp", "Hora de cotización"),
+        ("quote_timestamp", "Marca temporal de señal"),
         ("strategy_name", "Estrategia"),
     )
     lines = [
@@ -108,10 +115,17 @@ def _proposal_message(snapshot: Mapping[str, Any], proposal_id: int, expires_at:
         value = snapshot.get(key)
         if value is not None and str(value).strip():
             lines.append(f"{label}: {str(value)[:180]}")
+    protection = snapshot.get("protection")
+    if isinstance(protection, Mapping):
+        for key, label in (("stop_loss", "Stop loss"), ("take_profit", "Take profit"),
+                           ("trailing_stop", "Trailing stop"), ("reduce_only", "Reduce-only")):
+            value = protection.get(key)
+            if value is not None and str(value).strip():
+                lines.append(f"{label}: {str(value)[:180]}")
     lines.extend([
         "",
-        "Revisa los datos antes de decidir.",
-        "Aprobar solo registra tu autorización; el motor de riesgo debe validar la orden antes de cualquier ejecución.",
+        "IMPORTANTE: aprobar solo registra tu decisión; NO ejecuta la orden.",
+        "La revisión de riesgo posterior puede rechazarla. Verifica activo, dirección, cantidad, precio y protecciones.",
         f"Vence: {expires_at}",
     ])
     return "\n".join(lines)[:3900]
