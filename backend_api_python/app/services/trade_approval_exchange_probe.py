@@ -43,10 +43,12 @@ def _read_positions(client: Any, exchange_id: str) -> Any:
     return method()
 
 
-def _read_quote(client: Any, symbol: str) -> Any:
+def _read_quote(client: Any, exchange_id: str, market_type: str, symbol: str) -> Any:
     method = getattr(client, "get_ticker", None)
     if not callable(method):
         raise RuntimeError("read_only_quote_endpoint_unavailable")
+    if exchange_id == "okx":
+        return method(symbol=symbol, market_type=market_type)
     return method(symbol=symbol)
 
 
@@ -92,7 +94,7 @@ def collect_readonly_exchange_probe(
         except Exception:
             failures.append("positions_read_failed")
         try:
-            quote = _read_quote(client, str(symbol).strip())
+            quote = _read_quote(client, exchange_id, result["market_type"], str(symbol).strip())
             result["quote_read_ok"] = isinstance(quote, dict) and bool(quote)
         except Exception:
             failures.append("quote_read_failed")
