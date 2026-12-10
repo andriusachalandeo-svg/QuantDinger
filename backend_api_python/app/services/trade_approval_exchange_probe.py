@@ -60,6 +60,7 @@ def collect_readonly_exchange_probe(
         "account_read_ok": False,
         "positions_read_ok": False,
         "quote_read_ok": False,
+        "execution_authorized": False,
     }
     config = load_credential(int(credential_id), int(user_id))
     if not isinstance(config, dict) or not config:
