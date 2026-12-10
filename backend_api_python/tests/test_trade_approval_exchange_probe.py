@@ -233,3 +233,43 @@ def test_bybit_ticker_preserves_exchange_top_of_book(monkeypatch):
         ("GET", "/v5/market/tickers", {"category": "linear", "symbol": "BTCUSDT"})
     ]
     assert probe._has_top_of_book(result, "bybit") is True
+
+
+
+def test_account_response_validation_requires_exchange_success_envelope():
+    valid = {
+        "binance": {"assets": [], "totalWalletBalance": "0"},
+        "okx": {"code": "0", "data": []},
+        "bybit": {"retCode": 0, "result": {"list": []}},
+        "bitget": {"code": "00000", "data": []},
+    }
+    invalid = {
+        "binance": {"code": -1000, "msg": "exchange error"},
+        "okx": {"code": "51000", "msg": "exchange error", "data": []},
+        "bybit": {"retCode": 10001, "retMsg": "exchange error", "result": {"list": []}},
+        "bitget": {"code": "40001", "msg": "exchange error", "data": []},
+    }
+
+    for exchange_id in ("binance", "okx", "bybit", "bitget"):
+        assert probe._account_response_ok(valid[exchange_id], exchange_id) is True
+        assert probe._account_response_ok(invalid[exchange_id], exchange_id) is False
+        assert probe._account_response_ok({}, exchange_id) is False
+        assert probe._account_response_ok(None, exchange_id) is False
+
+
+def test_probe_marks_exchange_account_error_response_as_incomplete(monkeypatch):
+    client = FakeClient()
+    client.get_account = lambda: {"code": -1000, "msg": "exchange error"}
+    monkeypatch.setattr(probe, "load_credential", lambda credential_id, user_id: {
+        "exchange_id": "binance", "api_key": "key", "secret_key": "secret"
+    })
+    monkeypatch.setattr(probe, "create_client", lambda *args, **kwargs: client)
+
+    result = probe.collect_readonly_exchange_probe(
+        user_id=7, credential_id=11, market_type="swap", symbol="BTC/USDT"
+    )
+
+    assert result["status"] == "incomplete"
+    assert result["account_read_ok"] is False
+    assert "account_response_invalid_or_unsuccessful" in result["failures"]
+    assert result["execution_authorized"] is False
