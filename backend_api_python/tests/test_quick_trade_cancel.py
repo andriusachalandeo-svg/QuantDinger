@@ -1,11 +1,18 @@
 import inspect
 from contextlib import contextmanager
 
+import pytest
+
 from flask import Flask, g
 
 from app.routes import quick_trade
 from app.services.live_trading import fee_quote
 from app.services.pending_orders import live_order_phases
+
+
+@pytest.fixture(autouse=True)
+def _allow_existing_quick_trade_handler_unit_tests(monkeypatch):
+    monkeypatch.setattr(quick_trade, "_supervised_approval_block", lambda: None)
 
 
 class _Cursor:

@@ -383,7 +383,18 @@ class BitgetMixClient(BaseRestClient):
             last = 0.0
         if last <= 0:
             return {}
-        return {"last": last, "price": last, "close": last}
+        out: Dict[str, Any] = {"last": last, "price": last, "close": last}
+        # Preserve exchange-supplied top-of-book values when present. Do not
+        # synthesize bid/ask from last price: risk checks require real quotes.
+        for target, keys in (
+            ("bid", ("bidPr", "bidPrice", "bid")),
+            ("ask", ("askPr", "askPrice", "ask")),
+            ("timestamp", ("ts", "timestamp")),
+        ):
+            value = next((data.get(key) for key in keys if data.get(key) not in (None, "")), None)
+            if value is not None:
+                out[target] = value
+        return out
 
     def get_account_pos_mode(
         self,

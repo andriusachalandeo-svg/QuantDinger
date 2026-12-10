@@ -22,6 +22,7 @@ from app.utils.db import get_db_connection
 from app.services.alpaca_trading import AlpacaClient, AlpacaConfig
 from app.services.market.record_names import enrich_broker_position_names
 from app.utils.trading_venue_visibility import is_trading_venue_enabled
+from app.utils.live_execution_gate import is_live_order_mutation_request
 
 logger = get_logger(__name__)
 
@@ -35,6 +36,12 @@ _sessions = BrokerSessionRegistry('alpaca')
 def _require_alpaca_enabled():
     if not is_trading_venue_enabled('alpaca'):
         return jsonify({"success": False, "error": "brokerAccounts.tradingVenueDisabled"}), 403
+    if is_live_order_mutation_request(request.method, request.path):
+        return jsonify({
+            "success": False,
+            "error": "Live order changes are disabled until Telegram supervised approval is integrated.",
+            "error_hint": "telegram_approval_required",
+        }), 423
 
 
 def _placeholder_status():

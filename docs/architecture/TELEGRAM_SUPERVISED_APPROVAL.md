@@ -6,6 +6,29 @@ This document specifies the first implementation boundary for human-supervised l
 
 The initial rollout must run in paper/simulation mode. Live execution remains disabled until the approval workflow, risk checks, reconciliation, and broker adapter have passed tests and use an officially supported broker API.
 
+## Current implementation status (2026-12-08)
+
+The repository currently contains the durable proposal/decision tables and the first Telegram transport boundary:
+
+- The backend can send a proposal summary to the configured Telegram chat with one-time Approve/Reject callback data.
+- Callback data contains only a numeric proposal ID and a short-lived opaque secret; the secret is stored as a SHA-256 hash.
+- The webhook requires Telegram's `X-Telegram-Bot-Api-Secret-Token` header and rejects oversized payloads.
+- The callback decision is bound to the configured Telegram chat ID and user ID, expires, is single-use, and accepts safe retries of the same recorded decision.
+- Delivery failure cancels the pending proposal rather than leaving an invisible approval request.
+- Telegram approval/rejection only changes the durable proposal state. It does not enqueue or submit an exchange order.
+
+The webhook URL is `POST /api/webhooks/telegram/trade-approval`. Configure these server-side environment variables in the API service (never commit their values):
+
+- `TELEGRAM_BOT_TOKEN`: token from BotFather
+- `TELEGRAM_APPROVAL_CHAT_ID`: exact private/group chat ID that receives approval messages
+- `TELEGRAM_APPROVAL_USER_ID`: exact numeric Telegram user ID allowed to decide
+- `TELEGRAM_WEBHOOK_SECRET`: random secret of at least 32 characters
+- `TELEGRAM_WEBHOOK_URL`: public HTTPS URL ending in `/api/webhooks/telegram/trade-approval`
+
+After deploying the API endpoint with these variables, call `configure_telegram_webhook()` from a trusted administrative setup task to register the HTTPS URL with Telegram. Do not expose this helper as a public unauthenticated endpoint.
+
+**Implemented, still fail-closed:** approved Telegram commands now enter the durable PostgreSQL outbox. The Celery maintenance task `quantdinger.tasks.consume_trade_approval_commands` runs every 15 seconds, claims commands with `FOR UPDATE SKIP LOCKED`, lease expiry and a monotonically increasing fencing token, verifies the immutable payload SHA-256, and records a risk-preflight result plus audit event. The preflight first verifies that the strategy belongs to the proposal's user, is configured for live mode, and matches the proposal's market and exchange credential; it normalizes buy/sell into long/short for exposure projection. It then reuses the current strategy-position account-risk snapshot. It deliberately never authorizes execution or moves a command to `ready`; every consumed command is terminally blocked as `risk_rejected` until exchange-authoritative balance, fresh quote/price-deviation, spread/slippage, order/stop-loss, kill-switch, and broker reconciliation checks are implemented. Stale lease owners cannot persist results. Proposal expiry governs whether Telegram approval may be accepted; once approved in time, a queued command remains eligible for risk review. **Not implemented:** proposal creation is not yet wired into every live strategy order gateway, and there is no post-approval execution worker. Keep the unconditional live execution guard enabled. Do not merge/deploy this workflow as a live trading capability.
+
 ## Non-negotiable invariants
 
 1. Every live order requires an explicit, individual human approval.

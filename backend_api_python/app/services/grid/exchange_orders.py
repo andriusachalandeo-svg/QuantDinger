@@ -19,6 +19,7 @@ from app.services.live_trading.okx import OkxClient
 from app.services.live_trading.symbols import to_okx_spot_inst_id, to_okx_swap_inst_id
 from app.services.pending_orders.order_retry import submit_with_safe_retry
 from app.utils.logger import get_logger
+from app.utils.live_execution_gate import require_supervised_live_approval
 
 logger = get_logger(__name__)
 
@@ -469,6 +470,7 @@ def place_grid_limit_order(
     post_only: bool = True,
 ) -> LiveOrderResult:
     """Place a grid limit order with the shared explicit-rejection retry policy."""
+    require_supervised_live_approval()
     return submit_with_safe_retry(
         lambda: _place_grid_limit_order_once(
             client,
@@ -621,6 +623,7 @@ def execute_grid_market_order(
     """
     from app.services.live_trading.execution import place_order_from_signal
 
+    require_supervised_live_approval()
     sig = str(signal_type or "").strip().lower()
     qty = float(quantity or 0)
     if qty <= 0 and not sig.startswith("close_"):

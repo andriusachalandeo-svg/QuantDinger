@@ -19,6 +19,7 @@ def _result(order_id: str = "exchange-1") -> LiveOrderResult:
 
 
 def test_grid_limit_retries_explicit_rate_limit_with_same_client_id(monkeypatch):
+    monkeypatch.setattr(exchange_orders, "require_supervised_live_approval", lambda: None)
     monkeypatch.setenv("LIVE_TRADING_ORDER_SAFE_RETRIES", "1")
     monkeypatch.setenv("LIVE_TRADING_ORDER_RETRY_BACKOFF_SEC", "0")
 
@@ -51,6 +52,7 @@ def test_grid_limit_retries_explicit_rate_limit_with_same_client_id(monkeypatch)
 
 
 def test_grid_limit_does_not_retry_ambiguous_timeout(monkeypatch):
+    monkeypatch.setattr(exchange_orders, "require_supervised_live_approval", lambda: None)
     monkeypatch.setenv("LIVE_TRADING_ORDER_SAFE_RETRIES", "3")
 
     class FakeBybit:
@@ -80,6 +82,7 @@ def test_grid_limit_does_not_retry_ambiguous_timeout(monkeypatch):
 
 
 def test_grid_market_retries_explicit_rejection_with_same_client_id(monkeypatch):
+    monkeypatch.setattr(exchange_orders, "require_supervised_live_approval", lambda: None)
     monkeypatch.setenv("LIVE_TRADING_ORDER_SAFE_RETRIES", "1")
     monkeypatch.setenv("LIVE_TRADING_ORDER_RETRY_BACKOFF_SEC", "0")
     client_ids = []

@@ -48,6 +48,7 @@ _CRITICAL_TABLES = (
     'qd_strategy_commands',
     'qd_trade_approval_proposals',
     'qd_trade_approval_events',
+    'qd_trade_approval_commands',
     'qd_strategy_runtime_leases',
     'qd_worker_heartbeats',
     'qd_grid_actor_state',

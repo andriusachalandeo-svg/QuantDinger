@@ -11,3 +11,6 @@ def register_routes(app: Flask):
 
     from app.routes.agent_v1 import register as register_agent_v1
     register_agent_v1(app)
+
+    from app.routes.telegram_approval import register_telegram_approval_webhook
+    register_telegram_approval_webhook(app)

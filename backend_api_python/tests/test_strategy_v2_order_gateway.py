@@ -165,8 +165,8 @@ def test_submit_persists_margin_mode_in_pending_order_payload(monkeypatch, group
     monkeypatch.setattr(live_execution, "get_db_connection", lambda: _Db(cursor))
 
     assert StrategyV2OrderGateway().submit(_request(
-        margin_mode="isolated", exchange_id="okx", credential_id=25,
-        rebalance_group_id=group_id,
+        execution_mode="signal", margin_mode="isolated", exchange_id="okx",
+        credential_id=25, rebalance_group_id=group_id,
     )) == 123
     payload = json.loads(cursor.params[10])
     assert payload["margin_mode"] == "isolated"
@@ -202,6 +202,11 @@ def test_ai_rejection_is_latched_until_the_signal_disappears(monkeypatch):
             return SimpleNamespace(allowed=False)
 
     monkeypatch.setattr(live_execution, "OrderIntentService", _IntentService)
+    monkeypatch.setattr(
+        StrategyV2OrderGateway,
+        "_exit_size_retry_deferred",
+        lambda self, request: False,
+    )
     monkeypatch.setattr(
         live_execution,
         "get_db_connection",
@@ -421,3 +426,73 @@ def test_client_outage_guard_does_not_replace_submission_reconciliation(monkeypa
     row.update(changes)
     monkeypatch.setattr(live_execution, "get_db_connection", lambda: _Db(_Cursor(row)))
     assert not StrategyV2OrderGateway()._exit_size_retry_deferred(_request("close_long"))
+
+
+@pytest.mark.parametrize(
+    ("action", "expected_side"),
+    [("open_long", "buy"), ("close_long", "sell"),
+     ("open_short", "sell"), ("close_short", "buy")],
+)
+def test_live_submit_creates_telegram_proposal_without_queueing_pending_order(
+    monkeypatch, action, expected_side
+):
+    captured = {}
+
+    class _IntentService:
+        def __init__(self, **_kwargs):
+            pass
+
+        @staticmethod
+        def build_signal_idempotency_key(**_kwargs):
+            return "stable-live-signal"
+
+        @staticmethod
+        def create_intent(**_kwargs):
+            return SimpleNamespace(id=91, existing=False, status="intent_created")
+
+    def proposal(**kwargs):
+        captured.update(kwargs)
+        return {"proposal_id": 17, "status": "pending_approval"}
+
+    monkeypatch.setattr(live_execution, "OrderIntentService", _IntentService)
+    # This test isolates Telegram proposal routing; exit-size backoff has
+    # separate database-backed coverage above.
+    monkeypatch.setattr(
+        StrategyV2OrderGateway,
+        "_exit_size_retry_deferred",
+        lambda self, request: False,
+    )
+    monkeypatch.setattr(
+        live_execution,
+        "get_db_connection",
+        lambda: (_ for _ in ()).throw(
+            AssertionError("live signal must not enter pending_orders")
+        ),
+    )
+    monkeypatch.setattr(
+        "app.services.telegram_trade_approval.create_and_send_trade_approval_proposal",
+        proposal,
+        raising=False,
+    )
+
+    result = StrategyV2OrderGateway().submit(_request(
+        action,
+        exchange_id="okx",
+        credential_id=25,
+        protection={"stop_loss": 58000},
+    ))
+
+    assert result is None
+    assert captured["user_id"] == 12
+    assert captured["idempotency_key"].startswith("strategy-v2:")
+    snapshot = captured["snapshot"]
+    assert snapshot["strategy_id"] == 7
+    assert snapshot["order_intent_id"] == 91
+    assert snapshot["credential_id"] == 25
+    assert snapshot["exchange_id"] == "okx"
+    assert snapshot["symbol"] == "BTC/USDT"
+    assert snapshot["action"] == action
+    assert snapshot["side"] == expected_side
+    assert snapshot["quantity"] == 0.01
+    assert snapshot["reference_price"] == 60000.0
+    assert snapshot["protection"] == {"stop_loss": 58000}

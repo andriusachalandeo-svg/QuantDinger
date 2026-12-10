@@ -10,6 +10,11 @@ from app.services.live_trading.native_protection import NativeProtectionRequest
 from app.services.quick_trade import orders
 
 
+@pytest.fixture(autouse=True)
+def _allow_existing_quick_trade_handler_unit_tests(monkeypatch):
+    monkeypatch.setattr(quick_trade, "_supervised_approval_block", lambda: None)
+
+
 def test_attach_quick_trade_protection_supports_trailing_stop_alone(monkeypatch):
     """Verify that attach_quick_trade_protection does not exit when only trailing stop is specified."""
     captured_request = []

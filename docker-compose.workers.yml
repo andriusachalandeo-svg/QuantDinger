@@ -40,4 +40,5 @@ services:
       - beat
       - --loglevel=INFO
       - --pidfile=
+      - --schedule=/tmp/celerybeat-schedule
     stop_grace_period: 30s

@@ -489,6 +489,14 @@ def place_order():
         )
 
     if not paper_only():
+        # Fail closed: live agent orders remain blocked until this route is wired
+        # to a persisted, unexpired Telegram approval and a final risk veto.
+        return error(
+            423,
+            "Live agent execution is disabled until Telegram supervised approval is integrated",
+            http=423,
+        )
+
         reference_price = float(body.get("limit_price") or 0) if order_type == "limit" else float(
             _last_price(market, symbol) or 0
         )

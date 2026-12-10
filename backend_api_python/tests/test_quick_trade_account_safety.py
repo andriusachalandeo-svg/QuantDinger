@@ -13,6 +13,11 @@ from app.services.quick_trade.order_safety import verify_full_market_close
 from app.utils import request_guard
 
 
+@pytest.fixture(autouse=True)
+def _allow_existing_quick_trade_handler_unit_tests(monkeypatch):
+    monkeypatch.setattr(quick_trade, "_supervised_approval_block", lambda: None)
+
+
 @pytest.mark.parametrize("venue", ["binance", "okx", "bybit", "bitget", "gate", "htx"])
 def test_balance_refresh_never_configures_leverage_or_margin(monkeypatch, venue):
     configure = Mock(side_effect=AssertionError("GET must not change settings"))

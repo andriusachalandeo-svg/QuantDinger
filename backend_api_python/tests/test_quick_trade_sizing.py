@@ -10,6 +10,11 @@ from app.routes import quick_trade
 from app.services.quick_trade.sizing import QuickTradeSizingError, convert_usdt_to_base_qty
 
 
+@pytest.fixture(autouse=True)
+def _allow_existing_quick_trade_handler_unit_tests(monkeypatch):
+    monkeypatch.setattr(quick_trade, "_supervised_approval_block", lambda: None)
+
+
 @pytest.mark.parametrize("price", [None, 0, -1, "invalid", "NaN", "Infinity", "-Infinity"])
 def test_unusable_ticker_never_returns_quote_amount(price):
     client = SimpleNamespace(get_ticker=lambda **kwargs: {"last": price})

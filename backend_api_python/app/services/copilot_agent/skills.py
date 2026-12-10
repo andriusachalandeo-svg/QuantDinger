@@ -2,9 +2,11 @@
 from app.services.backtest_review import BacktestReviewService
 from app.services import backtest_research
 from app.utils import agent_jobs
+from app.services.agent_council_runner import execute_agent
 
 CAPABILITIES = (
     {'id': 'backtest.analyze', 'effect': 'inference'},
+    {'id': 'agent_council.specialist', 'effect': 'inference'},
     {'id': 'strategy.validate_parameters', 'effect': 'offline_experiment'},
     {'id': 'backtest.compare', 'effect': 'inference'},
 )
@@ -26,6 +28,9 @@ class ResearchSkills:
             user_id=state['user_id'], run_id=request['run_id'], message=message,
             language=request['language'], parent_report_id=state.get('report_id', 0) if compare else 0,
             research_job_id=state.get('job_id', '') if compare else '')
+
+    def run_agent(self, state, assignment):
+        return execute_agent(assignment, state['agent_council']['plan']['task'])
 
     def find(self, state):
         return backtest_research.find_experiment(state['user_id'], state['request']['run_id'], 0,

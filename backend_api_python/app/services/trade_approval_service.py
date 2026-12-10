@@ -70,7 +70,7 @@ def create_trade_approval_proposal(
         raise TradeApprovalError("Proposal snapshot exceeds the 32 KiB limit.")
 
     proposal_key = str(uuid.uuid4())
-    callback_secret = secrets.token_urlsafe(32)
+    callback_secret = secrets.token_urlsafe(24)
     callback_hash = hashlib.sha256(callback_secret.encode("utf-8")).hexdigest()
     snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(expires_in_seconds))
@@ -128,24 +128,51 @@ def create_trade_approval_proposal(
 
 def decide_trade_approval_proposal(
     *,
-    proposal_key: str,
     decision: str,
+    proposal_key: str = "",
+    proposal_id: int | None = None,
     callback_secret: str,
     telegram_chat_id: int,
     telegram_user_id: int,
 ) -> dict[str, Any]:
     """Atomically accept one authorized, unexpired Telegram decision.
 
-    This function records approval/rejection only. It does not enqueue or
-    execute a broker order.
+    Approval atomically writes a durable command for later risk review. It
+    never submits or executes a broker order.
     """
     decision = str(decision or "").strip().lower()
     if decision not in {"approved", "rejected"}:
         raise TradeApprovalError("Decision must be approved or rejected.")
-    try:
-        normalized_key = str(uuid.UUID(str(proposal_key)))
-    except (TypeError, ValueError, AttributeError) as exc:
-        raise TradeApprovalError("Invalid proposal identifier.") from exc
+    if proposal_id is not None:
+        try:
+            normalized_id = int(proposal_id)
+            if normalized_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise TradeApprovalError("Invalid proposal identifier.") from exc
+        lookup_sql = """
+            SELECT id, status, callback_token_hash, telegram_chat_id,
+                   telegram_user_id, expires_at, decision_user_id, decision_source,
+                   snapshot_json, snapshot_sha256, idempotency_key, user_id
+            FROM qd_trade_approval_proposals
+            WHERE id = %s
+            FOR UPDATE
+        """
+        lookup_params = (normalized_id,)
+    else:
+        try:
+            normalized_key = str(uuid.UUID(str(proposal_key)))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise TradeApprovalError("Invalid proposal identifier.") from exc
+        lookup_sql = """
+            SELECT id, status, callback_token_hash, telegram_chat_id,
+                   telegram_user_id, expires_at, decision_user_id, decision_source,
+                   snapshot_json, snapshot_sha256, idempotency_key, user_id
+            FROM qd_trade_approval_proposals
+            WHERE proposal_key = %s
+            FOR UPDATE
+        """
+        lookup_params = (normalized_key,)
     if not callback_secret or len(callback_secret) > 256:
         raise TradeApprovalError("Invalid callback credential.")
 
@@ -153,16 +180,7 @@ def decide_trade_approval_proposal(
     with get_db_connection() as conn:
         cur = conn.cursor()
         try:
-            cur.execute(
-                """
-                SELECT id, status, callback_token_hash, telegram_chat_id,
-                       telegram_user_id, expires_at
-                FROM qd_trade_approval_proposals
-                WHERE proposal_key = %s
-                FOR UPDATE
-                """,
-                (normalized_key,),
-            )
+            cur.execute(lookup_sql, lookup_params)
             row = cur.fetchone()
             if not row:
                 raise TradeApprovalError("Proposal not found.")
@@ -172,11 +190,17 @@ def decide_trade_approval_proposal(
             expected_chat = int(_row_value(row, "telegram_chat_id", 3) or 0)
             expected_user = int(_row_value(row, "telegram_user_id", 4) or 0)
             expires_at = _row_value(row, "expires_at", 5)
+            decision_user = _row_value(row, "decision_user_id", 6)
+            decision_source = str(_row_value(row, "decision_source", 7) or "")
 
             if not hmac.compare_digest(supplied_hash, expected_hash):
                 raise TradeApprovalError("Invalid approval credential.")
             if int(telegram_chat_id) != expected_chat or int(telegram_user_id) != expected_user:
                 raise TradeApprovalError("Telegram account is not authorized for this proposal.")
+            if status in {"approved", "rejected"}:
+                if status == decision and decision_source == "telegram" and int(decision_user or 0) == int(telegram_user_id):
+                    return {"proposal_id": proposal_id, "status": status, "duplicate": True}
+                raise TradeApprovalError("Proposal decision was already processed.")
             if status != "pending_approval":
                 raise TradeApprovalError("Proposal is no longer pending.")
             now = datetime.now(timezone.utc)
@@ -214,6 +238,48 @@ def decide_trade_approval_proposal(
             updated = cur.fetchone()
             if not updated:
                 raise TradeApprovalError("Proposal decision was already processed.")
+
+            if decision == "approved":
+                snapshot_json = _row_value(row, "snapshot_json", 8)
+                snapshot_hash = str(_row_value(row, "snapshot_sha256", 9) or "")
+                idempotency_key = str(_row_value(row, "idempotency_key", 10) or "")
+                proposal_user_id = int(_row_value(row, "user_id", 11) or 0)
+                cur.execute(
+                    """
+                    INSERT INTO qd_trade_approval_commands (
+                        proposal_id, user_id, idempotency_key, payload_json,
+                        payload_sha256, status
+                    )
+                    VALUES (%s, %s, %s, %s::jsonb, %s, 'pending_risk')
+                    ON CONFLICT (proposal_id) DO NOTHING
+                    RETURNING id
+                    """,
+                    (
+                        proposal_id, proposal_user_id, idempotency_key,
+                        json.dumps(snapshot_json, ensure_ascii=False, default=str),
+                        snapshot_hash,
+                    ),
+                )
+                command_row = cur.fetchone()
+                if command_row:
+                    command_id = int(_row_value(command_row, "id", 0))
+                    cur.execute(
+                        """
+                        UPDATE qd_trade_approval_proposals
+                        SET execution_command_id = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (command_id, proposal_id),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO qd_trade_approval_events
+                            (proposal_id, event_type, actor_type, actor_id, event_json)
+                        VALUES (%s, 'execution_command_queued', 'system',
+                                'trade_approval_service', %s::jsonb)
+                        """,
+                        (proposal_id, json.dumps({"command_id": command_id})),
+                    )
             cur.execute(
                 """
                 INSERT INTO qd_trade_approval_events

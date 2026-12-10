@@ -83,8 +83,22 @@ from app.services.quick_trade.spot_positions import (
     quick_trade_spot_avg_entry_price as _quick_trade_spot_avg_entry_price,
 )
 from app.utils.request_guard import RequestGuardError, cache_key, guarded_cached
+from app.services.live_trading.base import LiveTradingError
+from app.utils.live_execution_gate import require_supervised_live_approval
 
 logger = get_logger(__name__)
+
+
+def _supervised_approval_block():
+    try:
+        require_supervised_live_approval()
+    except LiveTradingError as exc:
+        return jsonify({
+            "code": 0,
+            "msg": str(exc),
+            "error_hint": "telegram_approval_required",
+        }), 423
+    return None
 
 # Compatibility entrypoint for callers of the former route-local helper.
 _matching_position_size = matching_position_size
@@ -240,6 +254,10 @@ def place_order(body):
       sl_price       (float)  - exchange-native stop-loss price for swaps
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
+
     exchange_id = ""
     request_started = time.monotonic()
     try:
@@ -1181,7 +1199,7 @@ def _quick_trade_net_base_qty(
 def close_position(body):
     """
     Close an existing position.
-    
+
     Body JSON:
       credential_id  (int)    - saved exchange credential ID
       symbol         (str)    - e.g. "BTC/USDT"
@@ -1191,6 +1209,10 @@ def close_position(body):
       position_side  (str)    - optional "long" / "short"; required when both directions exist for the same symbol
       source         (str)    - "ai_radar" / "ai_analysis" / "indicator" / "manual"
     """
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
+
     request_started = time.monotonic()
     try:
         user_id = g.user_id
@@ -1598,6 +1620,10 @@ def close_position(body):
 @quick_trade_blp.arguments(QuickTradeCancelRequestSchema, location="json")
 def cancel_order(body):
     """Cancel an active Quick Trade limit order owned by the current user."""
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
+
     user_id = int(g.user_id)
     trade_id = int(body.get("trade_id") or 0)
     active_statuses = {
@@ -1947,6 +1973,10 @@ def get_position_protection():
 @trading_required
 @quick_trade_blp.arguments(QuickTradeProtectionRequestSchema, location="json")
 def set_position_protection(body):
+    blocked = _supervised_approval_block()
+    if blocked is not None:
+        return blocked
+
     from app.services.quick_trade.position_activity import gate_protection_orders, validate_exit_price
     from app.services.live_trading.gate import GateUsdtFuturesClient
     try:

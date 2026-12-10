@@ -12,6 +12,14 @@ def _enabled(name: str, default: str = "true") -> bool:
     return os.getenv(name, default).strip().lower() in {"1", "true", "yes", "on"}
 
 
+@celery_app.task(name="quantdinger.tasks.consume_trade_approval_commands")
+def consume_trade_approval_commands() -> dict:
+    """Run the fail-closed Telegram approval risk-preflight consumer."""
+    from app.services.trade_approval_command_consumer import consume_approved_trade_commands
+
+    return consume_approved_trade_commands()
+
+
 @celery_app.task(name="quantdinger.tasks.worker_heartbeat")
 def record_worker_heartbeat() -> None:
     from app.services.strategy_command_repository import StrategyCommandRepository

@@ -47,3 +47,34 @@ CREATE TABLE IF NOT EXISTS qd_trade_approval_events (
 
 CREATE INDEX IF NOT EXISTS idx_trade_approval_events_proposal
     ON qd_trade_approval_events(proposal_id, id);
+
+
+-- Durable approved-command outbox. No broker worker consumes this table yet;
+-- commands remain pending_risk until the independent risk consumer is enabled.
+CREATE TABLE IF NOT EXISTS qd_trade_approval_commands (
+    id BIGSERIAL PRIMARY KEY,
+    proposal_id BIGINT NOT NULL UNIQUE
+        REFERENCES qd_trade_approval_proposals(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES qd_users(id) ON DELETE CASCADE,
+    idempotency_key VARCHAR(160) NOT NULL UNIQUE,
+    payload_json JSONB NOT NULL,
+    payload_sha256 CHAR(64) NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'pending_risk',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    lease_owner VARCHAR(128) NOT NULL DEFAULT '',
+    lease_expires_at TIMESTAMPTZ,
+    fencing_token BIGINT NOT NULL DEFAULT 0,
+    risk_result_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    last_error VARCHAR(1000) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (status IN (
+        'pending_risk', 'risk_claimed', 'risk_rejected',
+        'ready', 'execution_claimed', 'submitted', 'failed', 'cancelled'
+    ))
+);
+
+CREATE INDEX IF NOT EXISTS idx_trade_approval_commands_risk_queue
+    ON qd_trade_approval_commands(status, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_trade_approval_commands_lease
+    ON qd_trade_approval_commands(status, lease_expires_at);
