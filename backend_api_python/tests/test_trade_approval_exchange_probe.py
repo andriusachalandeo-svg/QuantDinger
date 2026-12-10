@@ -84,3 +84,48 @@ def test_readonly_probe_keeps_execution_disabled_when_credential_is_missing(monk
     assert result["status"] == "unavailable"
     assert result["reason"] == "credential_unavailable"
     assert result["execution_authorized"] is False
+
+
+
+def test_okx_swap_probe_requests_swap_instrument_ticker(monkeypatch):
+    class OkxFake(FakeClient):
+        def get_ticker(self, *, symbol, market_type="spot"):
+            self.calls.append(("ticker", symbol, market_type))
+            return {"bid": "99", "ask": "101"}
+
+    client = OkxFake()
+    monkeypatch.setattr(probe, "load_credential", lambda credential_id, user_id: {
+        "exchange_id": "okx", "api_key": "key", "secret_key": "secret"
+    })
+    monkeypatch.setattr(probe, "create_client", lambda *args, **kwargs: client)
+
+    result = probe.collect_readonly_exchange_probe(
+        user_id=7, credential_id=11, market_type="swap", symbol="BTC/USDT"
+    )
+
+    assert result["quote_read_ok"] is True
+    assert ("ticker", "BTC/USDT", "swap") in client.calls
+    assert result["execution_authorized"] is False
+
+
+def test_binance_ticker_reads_top_of_book_without_order_mutation(monkeypatch):
+    from app.services.live_trading.binance import BinanceFuturesClient
+
+    client = object.__new__(BinanceFuturesClient)
+    calls = []
+    monkeypatch.setattr(
+        client,
+        "_public_request",
+        lambda method, path, params=None: (
+            calls.append((method, path, params)) or {
+                "symbol": "BTCUSDT", "bidPrice": "100", "askPrice": "101",
+                "bidQty": "2", "askQty": "3"
+            }
+        ),
+    )
+
+    result = client.get_ticker(symbol="BTC/USDT")
+
+    assert result["bid"] == "100"
+    assert result["ask"] == "101"
+    assert calls == [("GET", "/fapi/v1/ticker/bookTicker", {"symbol": "BTCUSDT"})]
