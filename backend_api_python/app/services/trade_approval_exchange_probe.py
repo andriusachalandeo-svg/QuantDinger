@@ -1,0 +1,116 @@
+"""Read-only exchange evidence probe for Telegram-approved proposals.
+
+This module only invokes account, position and market-data reads. It never
+submits, modifies or cancels orders. Its observations are diagnostic and are
+not sufficient to authorize execution.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from app.services.quick_trade.credentials import load_credential
+from app.services.live_trading.factory import create_client
+
+
+_SUPPORTED = {"binance", "okx", "bybit", "bitget"}
+
+
+def _read_account(client: Any, exchange_id: str) -> Any:
+    methods = {
+        "binance": ("get_account",),
+        "okx": ("get_balance",),
+        "bybit": ("get_wallet_balance",),
+        "bitget": ("get_accounts",),
+    }[exchange_id]
+    for name in methods:
+        method = getattr(client, name, None)
+        if callable(method):
+            return method()
+    raise RuntimeError("read_only_account_endpoint_unavailable")
+
+
+def _read_positions(client: Any, exchange_id: str) -> Any:
+    method = getattr(client, "get_positions", None)
+    if not callable(method):
+        raise RuntimeError("read_only_positions_endpoint_unavailable")
+    if exchange_id == "okx":
+        return method(inst_type="SWAP")
+    if exchange_id == "bitget":
+        return method(product_type="USDT-FUTURES")
+    if exchange_id == "bybit":
+        return method(settle_coin="USDT")
+    return method()
+
+
+def _read_quote(client: Any, symbol: str) -> Any:
+    method = getattr(client, "get_ticker", None)
+    if not callable(method):
+        raise RuntimeError("read_only_quote_endpoint_unavailable")
+    return method(symbol=symbol)
+
+
+def collect_readonly_exchange_probe(
+    *, user_id: int, credential_id: int, market_type: str, symbol: str
+) -> dict[str, Any]:
+    """Probe private account/positions and public quote endpoints server-side."""
+    result: dict[str, Any] = {
+        "status": "unavailable",
+        "observed_at": time.time(),
+        "account_read_ok": False,
+        "positions_read_ok": False,
+        "quote_read_ok": False,
+    }
+    config = load_credential(int(credential_id), int(user_id))
+    if not isinstance(config, dict) or not config:
+        result["reason"] = "credential_unavailable"
+        return result
+
+    exchange_id = str(config.get("exchange_id") or "").strip().lower()
+    result["exchange_id"] = exchange_id
+    result["market_type"] = str(market_type or "").strip().lower()
+    if exchange_id not in _SUPPORTED:
+        result["reason"] = "exchange_not_supported_by_readonly_probe"
+        return result
+    if result["market_type"] not in {"spot", "swap"} or not str(symbol or "").strip():
+        result["reason"] = "invalid_market_or_symbol"
+        return result
+
+    client = None
+    failures = []
+    try:
+        client = create_client(config, market_type=result["market_type"], user_id=int(user_id))
+        try:
+            account = _read_account(client, exchange_id)
+            result["account_read_ok"] = account is not None
+        except Exception:
+            failures.append("account_read_failed")
+        try:
+            positions = _read_positions(client, exchange_id)
+            result["positions_read_ok"] = positions is not None
+        except Exception:
+            failures.append("positions_read_failed")
+        try:
+            quote = _read_quote(client, str(symbol).strip())
+            result["quote_read_ok"] = isinstance(quote, dict) and bool(quote)
+        except Exception:
+            failures.append("quote_read_failed")
+    except Exception:
+        failures.append("client_creation_failed")
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                failures.append("client_close_failed")
+
+    result["status"] = (
+        "read_only_probe_complete"
+        if result["account_read_ok"] and result["positions_read_ok"] and result["quote_read_ok"]
+        else "incomplete"
+    )
+    if failures:
+        result["failures"] = failures
+    result["execution_authorized"] = False
+    return result
