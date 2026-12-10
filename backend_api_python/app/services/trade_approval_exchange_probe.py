@@ -66,6 +66,57 @@ def _account_response_ok(account: Any, exchange_id: str) -> bool:
     return False
 
 
+def _positions_response_ok(positions: Any, exchange_id: str) -> bool:
+    """Validate the adapter's normalized positions response, including API envelopes."""
+    if exchange_id == "binance":
+        return isinstance(positions, list) and all(isinstance(row, dict) for row in positions)
+    if not isinstance(positions, dict):
+        return False
+    if exchange_id == "okx":
+        data = positions.get("data")
+        return str(positions.get("code") or "") == "0" and isinstance(data, list) and all(
+            isinstance(row, dict) for row in data
+        )
+    if exchange_id == "bybit":
+        try:
+            ret_code = int(positions.get("retCode", -1))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        result = positions.get("result")
+        return ret_code == 0 and isinstance(result, dict) and isinstance(result.get("list"), list) and all(
+            isinstance(row, dict) for row in result["list"]
+        )
+    if exchange_id == "bitget":
+        data = positions.get("data")
+        return str(positions.get("code") or "") in ("00000", "0") and isinstance(data, list) and all(
+            isinstance(row, dict) for row in data
+        )
+    return False
+
+
+def _quote_response_ok(quote: Any, exchange_id: str) -> bool:
+    """Reject error envelopes and empty/malformed ticker payloads."""
+    if not isinstance(quote, dict) or not quote:
+        return False
+    if exchange_id == "okx" and quote.get("code") not in (None, "", "0", 0):
+        return False
+    if exchange_id == "bybit":
+        try:
+            if int(quote.get("retCode", 0)) != 0:
+                return False
+        except (TypeError, ValueError, OverflowError):
+            return False
+    if exchange_id == "bitget" and quote.get("code") not in (None, "", "00000", "0", 0):
+        return False
+    price_keys = {
+        "binance": ("bid", "ask", "last", "price", "close"),
+        "okx": ("bidPx", "askPx", "last", "lastPx"),
+        "bybit": ("bid1Price", "ask1Price", "last", "price", "lastPrice"),
+        "bitget": ("bid", "ask", "last", "price", "close"),
+    }.get(exchange_id, ())
+    return any(_positive_price(quote.get(key)) for key in price_keys)
+
+
 def _read_positions(client: Any, exchange_id: str) -> Any:
     method = getattr(client, "get_positions", None)
     if not callable(method):
@@ -152,13 +203,19 @@ def collect_readonly_exchange_probe(
             failures.append("account_read_failed")
         try:
             positions = _read_positions(client, exchange_id)
-            result["positions_read_ok"] = positions is not None
+            result["positions_read_ok"] = _positions_response_ok(positions, exchange_id)
+            if not result["positions_read_ok"]:
+                failures.append("positions_response_invalid_or_unsuccessful")
         except Exception:
             failures.append("positions_read_failed")
         try:
             quote = _read_quote(client, exchange_id, result["market_type"], str(symbol).strip())
-            result["quote_read_ok"] = isinstance(quote, dict) and bool(quote)
+            result["quote_read_ok"] = _quote_response_ok(quote, exchange_id)
             result["top_of_book_read_ok"] = _has_top_of_book(quote, exchange_id)
+            if not result["quote_read_ok"]:
+                failures.append("quote_response_invalid_or_unsuccessful")
+            elif not result["top_of_book_read_ok"]:
+                failures.append("top_of_book_unavailable")
         except Exception:
             failures.append("quote_read_failed")
     except Exception:
@@ -173,7 +230,12 @@ def collect_readonly_exchange_probe(
 
     result["status"] = (
         "read_only_probe_complete"
-        if result["account_read_ok"] and result["positions_read_ok"] and result["quote_read_ok"]
+        if (
+            result["account_read_ok"]
+            and result["positions_read_ok"]
+            and result["quote_read_ok"]
+            and result["top_of_book_read_ok"]
+        )
         else "incomplete"
     )
     if failures:
