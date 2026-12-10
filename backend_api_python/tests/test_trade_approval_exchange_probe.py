@@ -129,3 +129,44 @@ def test_binance_ticker_reads_top_of_book_without_order_mutation(monkeypatch):
     assert result["bid"] == "100"
     assert result["ask"] == "101"
     assert calls == [("GET", "/fapi/v1/ticker/bookTicker", {"symbol": "BTCUSDT"})]
+
+def test_bitget_ticker_preserves_real_top_of_book_without_synthesizing(monkeypatch):
+    from app.services.live_trading.bitget import BitgetClient
+
+    client = object.__new__(BitgetClient)
+    monkeypatch.setattr(
+        client,
+        "_public_request",
+        lambda method, path, params=None: {
+            "data": {
+                "lastPr": "100",
+                "bidPr": "99.9",
+                "askPr": "100.1",
+                "ts": "1700000000000",
+            }
+        },
+    )
+
+    result = client.get_ticker(symbol="BTC/USDT")
+
+    assert result["last"] == 100
+    assert result["bid"] == "99.9"
+    assert result["ask"] == "100.1"
+    assert result["timestamp"] == "1700000000000"
+
+
+def test_bitget_ticker_does_not_invent_bid_ask(monkeypatch):
+    from app.services.live_trading.bitget import BitgetClient
+
+    client = object.__new__(BitgetClient)
+    monkeypatch.setattr(
+        client,
+        "_public_request",
+        lambda method, path, params=None: {"data": {"lastPr": "100"}},
+    )
+
+    result = client.get_ticker(symbol="BTC/USDT")
+
+    assert result["last"] == 100
+    assert "bid" not in result
+    assert "ask" not in result
